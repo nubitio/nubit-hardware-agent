@@ -44,7 +44,7 @@ fn build_color_tray_icon() -> Result<Icon, String> {
     const SIZE: usize = 44;
     let mut rgba = vec![0u8; SIZE * SIZE * 4];
 
-    let bg = (29, 78, 216u8); // eFact blue #1D4ED8
+    let bg = (26, 111, 212u8); // Efact azure #1A6FD4
     let fg = (255u8, 255, 255);
     let radius = 10.0f32;
 
