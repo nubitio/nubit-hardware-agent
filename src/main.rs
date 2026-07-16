@@ -180,6 +180,10 @@ async fn put_config(
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": err.to_string() })),
         )),
+        Err(ConfigStoreError::Parse(err)) => Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        )),
     }
 }
 

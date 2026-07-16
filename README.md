@@ -75,7 +75,9 @@ Open **Hardware local** in the POS header — printer spooler toggle, scale port
 1. Tray icon → **Abrir configuración** (opens the config folder)
 2. Read **`config.toml.example`** for field reference and protocol IDs
 3. Edit **`config.toml`** for protocol, baud rate, USB vendor IDs, etc.
-4. Diagnose with:
+4. Tray icon → **Recargar configuración** to apply manual edits (printer + scale reconnect automatically)
+5. If you changed **`port`** or **`tray_icon`**, use **Reiniciar agente** instead
+6. Diagnose with:
 
 ```bash
 curl http://127.0.0.1:8765/health

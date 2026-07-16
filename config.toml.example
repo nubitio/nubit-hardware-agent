@@ -10,7 +10,8 @@
 #
 # Legacy path ~/.config/efact-printer-agent/config.toml is still read on upgrade.
 #
-# After editing config.toml, restart the agent (tray → Quit, or relaunch LaunchAgent)
+# After editing config.toml manually: tray → "Recargar configuración".
+# If you change `port` or `tray_icon`, use tray → "Reiniciar agente".
 # unless you saved from the POS (scale reconnects automatically on PUT /config).
 
 # HTTP port (agent binds 127.0.0.1 only — not reachable from other machines)

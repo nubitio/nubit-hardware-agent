@@ -14,6 +14,9 @@ pub enum ConfigStoreError {
     #[error("Failed to serialize config: {0}")]
     Serialize(#[from] toml::ser::Error),
 
+    #[error("Failed to parse config: {0}")]
+    Parse(#[from] toml::de::Error),
+
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -75,6 +78,35 @@ impl ConfigStore {
         std::fs::write(&path, toml)?;
         self.inner.write().expect("config lock").agent = agent;
         Ok(path)
+    }
+
+    /// Re-read `config.toml` from disk into memory. Used after manual edits from the tray.
+    pub fn reload_from_disk(&self) -> Result<AgentConfig, ConfigStoreError> {
+        let mut candidates = vec![self.path()];
+        for path in config_file_candidates() {
+            if !candidates.iter().any(|existing| existing == &path) {
+                candidates.push(path);
+            }
+        }
+
+        for path in candidates {
+            if !path.exists() {
+                continue;
+            }
+
+            let contents = std::fs::read_to_string(&path)?;
+            let agent = toml::from_str::<AgentConfig>(&contents)?;
+            let mut guard = self.inner.write().expect("config lock");
+            guard.path = path.clone();
+            guard.agent = agent.clone();
+            tracing::info!("Reloaded config from {}", path.display());
+            return Ok(agent);
+        }
+
+        Err(ConfigStoreError::Io(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "No config.toml found to reload",
+        )))
     }
 }
 
