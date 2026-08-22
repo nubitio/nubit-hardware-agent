@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 pub const APP_NAME: &str = "efact-hardware-agent";
 pub const LEGACY_APP_NAME: &str = "efact-printer-agent";
-pub const APP_DISPLAY_NAME: &str = "eFact Hardware Agent";
+pub const APP_DISPLAY_NAME: &str = "Nubit ERP Hardware Agent";
 
 pub fn config_dir() -> PathBuf {
     resolve_config_dir(APP_NAME)

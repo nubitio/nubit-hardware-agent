@@ -30,7 +30,7 @@ fn default_auto_style() -> TrayIconStyle {
     }
 }
 
-/// Builds a 44x44 tray icon. Color keeps the eFact tile; monochrome variants use
+/// Builds a 44x44 tray icon. Color keeps the Nubit tile; monochrome variants use
 /// a transparent background so they fit light or dark system trays.
 pub fn build_tray_icon(style: &str) -> Result<Icon, String> {
     match TrayIconStyle::parse(style) {
@@ -44,7 +44,7 @@ fn build_color_tray_icon() -> Result<Icon, String> {
     const SIZE: usize = 44;
     let mut rgba = vec![0u8; SIZE * SIZE * 4];
 
-    let bg = (26, 111, 212u8); // Efact azure #1A6FD4
+    let bg = (7, 93, 232u8); // NubitLabs blue #075DE8
     let fg = (255u8, 255, 255);
     let radius = 10.0f32;
 
