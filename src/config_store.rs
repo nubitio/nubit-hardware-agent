@@ -1,4 +1,5 @@
 use std::{
+    io::Write,
     path::PathBuf,
     sync::{Arc, RwLock},
 };
@@ -42,6 +43,9 @@ impl ConfigStore {
             match std::fs::read_to_string(&path) {
                 Ok(contents) => match toml::from_str::<AgentConfig>(&contents) {
                     Ok(agent) => {
+                        if let Err(err) = restrict_permissions(&path) {
+                            tracing::warn!("Failed to restrict config permissions: {err}");
+                        }
                         tracing::info!("Loaded config from {}", path.display());
                         return Self::from_parts(path, agent);
                     }
@@ -75,7 +79,24 @@ impl ConfigStore {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .mode(0o600)
+                .open(&path)?
+                .write_all(toml.as_bytes())?;
+        }
+        #[cfg(not(unix))]
         std::fs::write(&path, toml)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        }
         self.inner.write().expect("config lock").agent = agent;
         Ok(path)
     }
@@ -96,6 +117,7 @@ impl ConfigStore {
 
             let contents = std::fs::read_to_string(&path)?;
             let agent = toml::from_str::<AgentConfig>(&contents)?;
+            restrict_permissions(&path)?;
             let mut guard = self.inner.write().expect("config lock");
             guard.path = path.clone();
             guard.agent = agent.clone();
@@ -110,6 +132,17 @@ impl ConfigStore {
     }
 }
 
+fn restrict_permissions(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
 /// Payload accepted by PUT /config — port changes require agent restart.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct AgentConfigUpdate {
@@ -117,6 +150,7 @@ pub struct AgentConfigUpdate {
     pub port: Option<u16>,
     #[serde(default)]
     pub tray_icon: Option<String>,
+    pub allowed_origins: Option<Vec<String>>,
     #[serde(default)]
     pub printer: Option<PrinterConfigUpdate>,
     #[serde(default)]
@@ -143,6 +177,10 @@ impl AgentConfigUpdate {
 
         if let Some(tray_icon) = self.tray_icon {
             next.tray_icon = tray_icon;
+        }
+
+        if let Some(allowed_origins) = self.allowed_origins {
+            next.allowed_origins = allowed_origins;
         }
 
         if let Some(printer) = self.printer {

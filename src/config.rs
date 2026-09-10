@@ -13,6 +13,14 @@ pub struct AgentConfig {
     #[serde(default = "default_tray_icon")]
     pub tray_icon: String,
 
+    /// Exact browser origins allowed to call the local agent.
+    #[serde(default = "default_allowed_origins")]
+    pub allowed_origins: Vec<String>,
+
+    /// Random pairing credential. Never include this field in an HTTP response.
+    #[serde(default)]
+    pub agent_token: String,
+
     /// Printer settings. Top-level keys remain supported for legacy configs.
     #[serde(default, flatten)]
     pub printer: PrinterConfig,
@@ -87,6 +95,13 @@ fn default_tray_icon() -> String {
     "auto".to_string()
 }
 
+fn default_allowed_origins() -> Vec<String> {
+    vec![
+        "http://localhost:3000".to_string(),
+        "http://localhost:5173".to_string(),
+    ]
+}
+
 fn default_endpoint() -> u8 {
     0x01
 }
@@ -157,6 +172,8 @@ impl Default for AgentConfig {
         Self {
             port: default_port(),
             tray_icon: default_tray_icon(),
+            allowed_origins: default_allowed_origins(),
+            agent_token: String::new(),
             printer: PrinterConfig::default(),
             scale: ScaleConfig::default(),
         }

@@ -17,6 +17,15 @@
 # HTTP port (agent binds 127.0.0.1 only — not reachable from other machines)
 port = 8765
 
+# Exact browser origins. Never use "*". The POS must be configured with the
+# agent_token written to config.toml (X-Agent-Token header).
+allowed_origins = ["http://localhost:3000", "http://localhost:5173"]
+
+# agent_token is generated on first start, persisted in config.toml with
+# restrictive permissions, and never returned by the API. A native POS
+# installer/bridge reads it locally and injects X-Agent-Token. Do not add it
+# manually or expose it through a web endpoint.
+
 # ── Printer ───────────────────────────────────────────────────────────────────
 # The POS can set prefer_system_backend and system_printer_name via Hardware local.
 # USB HID is tried when prefer_system_backend = false.

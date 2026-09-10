@@ -31,6 +31,26 @@ The installer downloads the binary, writes `config.toml`, copies `config.toml.ex
 
 ## API
 
+### Authentication and browser access
+
+The agent binds only to `127.0.0.1`, but localhost requests still require
+authentication for operations that can change configuration or print. On the
+first start it creates a random 256-bit `agent_token` in the active
+`config.toml` (Unix permissions are `0600`). The token is never exposed by an
+HTTP response or written to logs. The POS must obtain it through its native
+installer/desktop bridge or an operator-approved local pairing step, then send
+it as `X-Agent-Token`; browser JavaScript cannot read the local file.
+
+Configure exact allowed browser origins with `allowed_origins`; wildcard `*`
+is rejected. Changes take effect after restarting the agent. Example:
+
+```http
+X-Agent-Token: <contents of agent_token in config.toml>
+```
+
+Requests without the header receive `401`; a wrong token receives `403`.
+`PUT /config` and `POST /print` accept bodies up to 1 MiB.
+
 ### Printer
 
 | Method | Endpoint    | Description              |

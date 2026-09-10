@@ -150,8 +150,7 @@ impl TrayApp {
             .map_err(|err| err.to_string())?;
         menu.append(&reload_config_item)
             .map_err(|err| err.to_string())?;
-        menu.append(&restart_item)
-            .map_err(|err| err.to_string())?;
+        menu.append(&restart_item).map_err(|err| err.to_string())?;
         menu.append(&PredefinedMenuItem::separator())
             .map_err(|err| err.to_string())?;
         menu.append(&open_config_item)
