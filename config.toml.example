@@ -17,6 +17,11 @@
 # HTTP port (agent binds 127.0.0.1 only — not reachable from other machines)
 port = 8765
 
+# Required environment variable, never store this in config.toml:
+# EFACT_AGENT_TOKEN=<random value of at least 32 characters>
+# Optional exact browser origin, for example http://localhost:8080:
+# EFACT_TRUSTED_ORIGIN=http://localhost:8080
+
 # ── Printer ───────────────────────────────────────────────────────────────────
 # The POS can set prefer_system_backend and system_printer_name via Hardware local.
 # USB HID is tried when prefer_system_backend = false.

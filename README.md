@@ -1,6 +1,6 @@
-# efact-hardware-agent
+# Nubit ERP Hardware Agent
 
-Local hardware agent for [eFact](https://github.com/nubitio). Bridges the web POS to peripherals the browser cannot access directly:
+Local hardware agent for [Nubit ERP](https://github.com/nubitio). Bridges the web POS to peripherals the browser cannot access directly:
 
 - **Thermal printers** — ESC/POS via USB HID or the OS print spooler
 - **RS-232 scales** — continuous weight stream with multiple vendor parsers
@@ -8,7 +8,7 @@ Local hardware agent for [eFact](https://github.com/nubitio). Bridges the web PO
 ## Architecture
 
 ```
-eFact Web POS  →  127.0.0.1:8765  →  efact-hardware-agent  →  printer / serial port
+Nubit ERP Web POS  →  127.0.0.1:8765  →  efact-hardware-agent  →  printer / serial port
 ```
 
 The agent runs in the background on the cashier machine. The POS uses `print_method = LOCAL_AGENT` and reads weight from `GET /scale/weight`.
@@ -64,7 +64,8 @@ Search order:
 2. `~/.config/efact-hardware-agent/config.toml` (Linux / macOS)
 3. `%APPDATA%\efact-hardware-agent\config.toml` (Windows)
 
-Legacy `efact-printer-agent` paths are still read for upgrades.
+The `efact-hardware-agent` binary/configuration name and legacy `efact-printer-agent`
+paths are retained for backward-compatible upgrades.
 
 ### End users (POS)
 
@@ -88,6 +89,19 @@ curl http://127.0.0.1:8765/scale/weight   # inspect "raw" when kg is null
 If `raw` shows garbage, try `baud_rate = 4800` or a vendor-specific `protocol` (see example file).
 
 ### Scale protocols
+
+### Local API security
+
+The agent binds only to `127.0.0.1`, but localhost is not an authentication boundary. Set a random token of at least 32 characters in the agent process environment:
+
+```bash
+export EFACT_AGENT_TOKEN="$(openssl rand -hex 32)"
+export EFACT_TRUSTED_ORIGIN="http://localhost:8080"
+# Build/configure the POS with the same token as VITE_HARDWARE_AGENT_TOKEN.
+EFACT_AGENT_TOKEN="$EFACT_AGENT_TOKEN" ./install.sh
+```
+
+Send `Authorization: Bearer <token>` for `GET/PUT /config` and `POST /print`. Browser requests are accepted only from the exact `EFACT_TRUSTED_ORIGIN`; wildcard CORS and private-network access are intentionally disabled.
 
 | ID | Typical hardware |
 |----|------------------|

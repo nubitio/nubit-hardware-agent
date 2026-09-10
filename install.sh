@@ -18,6 +18,15 @@ need() { command -v "$1" &>/dev/null || err "Required tool not found: $1"; }
 need curl
 need tar
 
+AGENT_TOKEN="${EFACT_AGENT_TOKEN:-}"
+if [[ ! "${AGENT_TOKEN}" =~ ^[A-Za-z0-9_-]{32,}$ ]]; then
+  err "Set EFACT_AGENT_TOKEN to the same random value used by the POS build (at least 32 characters)."
+fi
+TRUSTED_ORIGIN="${EFACT_TRUSTED_ORIGIN:-}"
+if [[ ! "${TRUSTED_ORIGIN}" =~ ^https?://[A-Za-z0-9._:-]+$ ]]; then
+  err "Set EFACT_TRUSTED_ORIGIN to the exact POS origin, for example https://app.example.com."
+fi
+
 OS="$(uname -s)"
 ARCH="$(uname -m)"
 
@@ -109,6 +118,8 @@ After=network.target
 
 [Service]
 ExecStart=${INSTALL_DIR}/${BINARY}
+Environment=EFACT_AGENT_TOKEN=${AGENT_TOKEN}
+Environment=EFACT_TRUSTED_ORIGIN=${TRUSTED_ORIGIN}
 Restart=on-failure
 RestartSec=5
 
@@ -141,6 +152,13 @@ setup_launchagent() {
   </array>
   <key>RunAtLoad</key>
   <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>EFACT_AGENT_TOKEN</key>
+    <string>${AGENT_TOKEN}</string>
+    <key>EFACT_TRUSTED_ORIGIN</key>
+    <string>${TRUSTED_ORIGIN}</string>
+  </dict>
   <key>KeepAlive</key>
   <true/>
   <key>ProcessType</key>

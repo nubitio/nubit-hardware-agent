@@ -162,3 +162,34 @@ impl Default for AgentConfig {
         }
     }
 }
+
+impl AgentConfig {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.port == 0 {
+            return Err("port must be between 1 and 65535");
+        }
+        if self.printer.chunk_size == 0 || self.printer.chunk_size > 16 * 1024 {
+            return Err("printer.chunk_size must be between 1 and 16384");
+        }
+        if self
+            .printer
+            .system_printer_name
+            .as_ref()
+            .is_some_and(|name| name.len() > 255)
+        {
+            return Err("printer.system_printer_name is too long");
+        }
+        if self
+            .scale
+            .serial_port
+            .as_ref()
+            .is_some_and(|port| port.len() > 255)
+        {
+            return Err("scale.serial_port is too long");
+        }
+        if self.scale.stable_reads == 0 || self.scale.stable_reads > 100 {
+            return Err("scale.stable_reads must be between 1 and 100");
+        }
+        Ok(())
+    }
+}

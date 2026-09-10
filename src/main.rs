@@ -15,13 +15,14 @@ mod tray;
 use axum::{
     body::Bytes,
     extract::State,
-    http::{HeaderValue, Method, StatusCode},
+    http::{header, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Json, Response},
     routing::get,
     Router,
 };
 use serde_json::{json, Value};
 use std::{future::Future, sync::Arc};
+use tower_http::limit::RequestBodyLimitLayer;
 use tracing::info;
 
 use config_store::{AgentConfigUpdate, ConfigStore, ConfigStoreError};
@@ -34,10 +35,24 @@ struct AppState {
     printer: Arc<PrinterManager>,
     scale: Arc<ScaleManager>,
     version: &'static str,
+    auth_token: Arc<str>,
+    trusted_origin: Option<HeaderValue>,
 }
 
 fn main() {
     init_tracing();
+
+    let Some(auth_token) = std::env::var("EFACT_AGENT_TOKEN")
+        .ok()
+        .filter(|token| token.len() >= 32)
+    else {
+        tracing::error!("EFACT_AGENT_TOKEN is required and must be at least 32 characters");
+        return;
+    };
+
+    let trusted_origin = std::env::var("EFACT_TRUSTED_ORIGIN")
+        .ok()
+        .and_then(|origin| origin.parse().ok());
 
     let config_store = Arc::new(ConfigStore::load());
     let scale = Arc::new(ScaleManager::new(Arc::clone(&config_store)));
@@ -47,6 +62,8 @@ fn main() {
         scale,
         config_store,
         version: env!("CARGO_PKG_VERSION"),
+        auth_token: Arc::from(auth_token),
+        trusted_origin,
     };
 
     tray::run(state);
@@ -83,7 +100,11 @@ pub(crate) async fn run_server(
         .route("/scale/ports", get(list_scale_ports))
         .route("/scale/status", get(scale_status))
         .route("/scale/weight", get(scale_weight))
-        .layer(axum::middleware::from_fn(cors_and_pna))
+        .layer(RequestBodyLimitLayer::new(64 * 1024))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            authorize_requests,
+        ))
         .with_state(state);
 
     let addr = format!("127.0.0.1:{port}");
@@ -98,35 +119,76 @@ pub(crate) async fn run_server(
     Ok(())
 }
 
-async fn cors_and_pna(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let is_preflight = req.method() == Method::OPTIONS;
+async fn authorize_requests(
+    State(state): State<AppState>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let origin = req.headers().get(header::ORIGIN).cloned();
+    let origin_allowed = match (&state.trusted_origin, origin.as_ref()) {
+        (Some(expected), Some(actual)) => actual == expected,
+        (None, Some(_)) => false,
+        _ => true,
+    };
 
-    if is_preflight {
-        let mut res = StatusCode::NO_CONTENT.into_response();
-        let h = res.headers_mut();
-        h.insert("Access-Control-Allow-Origin", HeaderValue::from_static("*"));
-        h.insert(
-            "Access-Control-Allow-Methods",
+    if !origin_allowed {
+        tracing::warn!("Rejected request from untrusted browser origin");
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": "untrusted origin" })),
+        )
+            .into_response();
+    }
+
+    let protected = matches!(req.uri().path(), "/config" | "/print");
+
+    if req.method() == Method::OPTIONS && protected {
+        let mut response = StatusCode::NO_CONTENT.into_response();
+        if let Some(origin) = origin {
+            response
+                .headers_mut()
+                .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
+        }
+        let headers = response.headers_mut();
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_METHODS,
             HeaderValue::from_static("GET, PUT, POST, OPTIONS"),
         );
-        h.insert(
-            "Access-Control-Allow-Headers",
-            HeaderValue::from_static("*"),
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            HeaderValue::from_static("Authorization, Content-Type"),
         );
-        h.insert(
-            "Access-Control-Allow-Private-Network",
-            HeaderValue::from_static("true"),
-        );
-        return res;
+        headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+        return response;
+    }
+
+    if protected {
+        let authorized = req
+            .headers()
+            .get(header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .is_some_and(|token| token == state.auth_token.as_ref());
+
+        if !authorized {
+            tracing::warn!("Rejected unauthenticated hardware mutation request");
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "authentication required" })),
+            )
+                .into_response();
+        }
     }
 
     let mut response = next.run(req).await;
-    let h = response.headers_mut();
-    h.insert("Access-Control-Allow-Origin", HeaderValue::from_static("*"));
-    h.insert(
-        "Access-Control-Allow-Private-Network",
-        HeaderValue::from_static("true"),
-    );
+    if let Some(origin) = origin {
+        response
+            .headers_mut()
+            .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Origin"));
+    }
     response
 }
 
@@ -161,6 +223,10 @@ async fn put_config(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let current = state.config_store.get();
     let next = update.merge_into(current);
+
+    if let Err(error) = next.validate() {
+        return Err((StatusCode::BAD_REQUEST, Json(json!({ "error": error }))));
+    }
 
     match state.config_store.save(next) {
         Ok(path) => {
@@ -210,6 +276,8 @@ async fn print_raw(
             Json(json!({ "error": e.to_string() })),
         )
     })?;
+
+    tracing::info!(bytes = body.len(), "Authorized print request completed");
 
     Ok(StatusCode::NO_CONTENT)
 }
