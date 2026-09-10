@@ -1,12 +1,12 @@
-# efact-hardware-agent — reference configuration (English)
+# nubit-erp-hardware-agent — reference configuration (English)
 #
 # This file is NOT overwritten by the agent or the POS. Copy fields into config.toml
 # when you need advanced settings. The live file is config.toml in this folder.
 #
 # Locations (first match wins):
 #   1. config.toml next to the binary
-#   2. ~/.config/efact-hardware-agent/config.toml   (Linux / macOS)
-#   3. %APPDATA%\efact-hardware-agent\config.toml (Windows)
+#   2. ~/.config/nubit-erp-hardware-agent/config.toml   (Linux / macOS)
+#   3. %APPDATA%\nubit-erp-hardware-agent\config.toml (Windows)
 #
 # Legacy path ~/.config/efact-printer-agent/config.toml is still read on upgrade.
 #
@@ -72,5 +72,5 @@ stable_window_ms = 200
 # ── Diagnostics ───────────────────────────────────────────────────────────────
 # curl http://127.0.0.1:8765/health
 # curl http://127.0.0.1:8765/scale/weight   # check "raw" if kg is null
-# Logs: ~/Library/Logs/efact-hardware-agent/agent.log (macOS)
-#       ~/.local/share/efact-hardware-agent/agent.log or journalctl (Linux)
+# Logs: ~/Library/Logs/nubit-erp-hardware-agent/agent.log (macOS)
+#       ~/.local/share/nubit-erp-hardware-agent/agent.log or journalctl (Linux)

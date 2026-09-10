@@ -70,7 +70,7 @@ fn main() {
 }
 
 fn init_tracing() {
-    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "efact_hardware_agent=info".into());
+    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "nubit_erp_hardware_agent=info".into());
     let log_dir = paths::log_dir();
     let _ = std::fs::create_dir_all(&log_dir);
 
@@ -108,7 +108,7 @@ pub(crate) async fn run_server(
         .with_state(state);
 
     let addr = format!("127.0.0.1:{port}");
-    info!("efact-hardware-agent listening on http://{addr}");
+    info!("nubit-erp-hardware-agent listening on http://{addr}");
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     axum::serve(listener, app)

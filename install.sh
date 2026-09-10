@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# efact-hardware-agent installer — Linux & macOS
-# Usage: curl -fsSL https://raw.githubusercontent.com/nubitio/efact-hardware-agent/main/install.sh | bash
+# nubit-erp-hardware-agent installer — Linux & macOS
+# Usage: curl -fsSL https://raw.githubusercontent.com/nubitio/nubit-erp-hardware-agent/main/install.sh | bash
 set -euo pipefail
 
-REPO="nubitio/efact-hardware-agent"
-BINARY="efact-hardware-agent"
+REPO="nubitio/nubit-erp-hardware-agent"
+BINARY="nubit-erp-hardware-agent"
 LEGACY_BINARY="efact-printer-agent"
 INSTALL_DIR="/usr/local/bin"
-CONFIG_DIR="${HOME}/.config/efact-hardware-agent"
+CONFIG_DIR="${HOME}/.config/nubit-erp-hardware-agent"
 LEGACY_CONFIG_DIR="${HOME}/.config/efact-printer-agent"
 
-info()  { printf '\033[0;34m[efact-hardware-agent]\033[0m %s\n' "$*"; }
-ok()    { printf '\033[0;32m[efact-hardware-agent]\033[0m %s\n' "$*"; }
-err()   { printf '\033[0;31m[efact-hardware-agent]\033[0m %s\n' "$*" >&2; exit 1; }
+info()  { printf '\033[0;34m[nubit-erp-hardware-agent]\033[0m %s\n' "$*"; }
+ok()    { printf '\033[0;32m[nubit-erp-hardware-agent]\033[0m %s\n' "$*"; }
+err()   { printf '\033[0;31m[nubit-erp-hardware-agent]\033[0m %s\n' "$*" >&2; exit 1; }
 
 need() { command -v "$1" &>/dev/null || err "Required tool not found: $1"; }
 need curl
@@ -33,14 +33,14 @@ ARCH="$(uname -m)"
 case "${OS}" in
   Linux)
     case "${ARCH}" in
-      x86_64) ASSET="efact-hardware-agent-linux-x86_64.tar.gz" ;;
+      x86_64) ASSET="nubit-erp-hardware-agent-linux-x86_64.tar.gz" ;;
       *)      err "Unsupported architecture: ${ARCH}" ;;
     esac
     ;;
   Darwin)
     case "${ARCH}" in
-      x86_64)  ASSET="efact-hardware-agent-macos-x86_64.tar.gz" ;;
-      arm64)   ASSET="efact-hardware-agent-macos-arm64.tar.gz" ;;
+      x86_64)  ASSET="nubit-erp-hardware-agent-macos-x86_64.tar.gz" ;;
+      arm64)   ASSET="nubit-erp-hardware-agent-macos-arm64.tar.gz" ;;
       *)       err "Unsupported architecture: ${ARCH}" ;;
     esac
     ;;
@@ -108,7 +108,7 @@ if [ -f "${TMP}/config.toml.example" ]; then
 fi
 
 setup_systemd() {
-  SERVICE_FILE="${HOME}/.config/systemd/user/efact-hardware-agent.service"
+  SERVICE_FILE="${HOME}/.config/systemd/user/nubit-erp-hardware-agent.service"
   LEGACY_SERVICE="${HOME}/.config/systemd/user/efact-printer-agent.service"
   mkdir -p "$(dirname "${SERVICE_FILE}")"
   cat > "${SERVICE_FILE}" <<EOF
@@ -129,14 +129,14 @@ EOF
   systemctl --user disable --now efact-printer-agent 2>/dev/null || true
   [ -f "${LEGACY_SERVICE}" ] && rm -f "${LEGACY_SERVICE}"
   systemctl --user daemon-reload
-  systemctl --user enable --now efact-hardware-agent
+  systemctl --user enable --now nubit-erp-hardware-agent
   ok "systemd user service enabled and started."
 }
 
 setup_launchagent() {
-  PLIST="${HOME}/Library/LaunchAgents/io.nubit.efact-hardware-agent.plist"
+  PLIST="${HOME}/Library/LaunchAgents/io.nubit.nubit-erp-hardware-agent.plist"
   LEGACY_PLIST="${HOME}/Library/LaunchAgents/io.nubit.efact-printer-agent.plist"
-  LABEL="io.nubit.efact-hardware-agent"
+  LABEL="io.nubit.nubit-erp-hardware-agent"
   DOMAIN="gui/$(id -u)"
   cat > "${PLIST}" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -164,9 +164,9 @@ setup_launchagent() {
   <key>ProcessType</key>
   <string>Background</string>
   <key>StandardOutPath</key>
-  <string>${HOME}/Library/Logs/efact-hardware-agent/agent.log</string>
+  <string>${HOME}/Library/Logs/nubit-erp-hardware-agent/agent.log</string>
   <key>StandardErrorPath</key>
-  <string>${HOME}/Library/Logs/efact-hardware-agent/agent.log</string>
+  <string>${HOME}/Library/Logs/nubit-erp-hardware-agent/agent.log</string>
 </dict>
 </plist>
 EOF
@@ -185,6 +185,6 @@ elif [ "${OS}" = "Darwin" ]; then
   setup_launchagent
 fi
 
-ok "efact-hardware-agent ${TAG} installed successfully."
+ok "nubit-erp-hardware-agent ${TAG} installed successfully."
 ok "Agent running on http://127.0.0.1:8765"
 ok "Config: ${CONFIG_DIR}/config.toml"

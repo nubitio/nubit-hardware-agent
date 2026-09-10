@@ -18,23 +18,23 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact: efact-hardware-agent
-            archive: efact-hardware-agent-linux-x86_64.tar.gz
+            artifact: nubit-erp-hardware-agent
+            archive: nubit-erp-hardware-agent-linux-x86_64.tar.gz
 
           - os: macos-latest
             target: x86_64-apple-darwin
-            artifact: efact-hardware-agent
-            archive: efact-hardware-agent-macos-x86_64.tar.gz
+            artifact: nubit-erp-hardware-agent
+            archive: nubit-erp-hardware-agent-macos-x86_64.tar.gz
 
           - os: macos-latest
             target: aarch64-apple-darwin
-            artifact: efact-hardware-agent
-            archive: efact-hardware-agent-macos-arm64.tar.gz
+            artifact: nubit-erp-hardware-agent
+            archive: nubit-erp-hardware-agent-macos-arm64.tar.gz
 
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: efact-hardware-agent.exe
-            archive: efact-hardware-agent-windows-x86_64.zip
+            artifact: nubit-erp-hardware-agent.exe
+            archive: nubit-erp-hardware-agent-windows-x86_64.zip
 
     steps:
       - uses: actions/checkout@v4

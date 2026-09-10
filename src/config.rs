@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Configuration loaded from `config.toml` next to the binary,
-/// or from `~/.config/efact-hardware-agent/config.toml` as fallback.
+/// or from `~/.config/nubit-erp-hardware-agent/config.toml` as fallback.
 /// Legacy `efact-printer-agent` paths are still read for upgrades.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct AgentConfig {

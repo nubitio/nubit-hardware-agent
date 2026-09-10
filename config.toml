@@ -1,4 +1,4 @@
-# efact-hardware-agent — live configuration
+# nubit-erp-hardware-agent — live configuration
 # See config.toml.example in this folder for commented reference (not overwritten on save).
 
 port = 8765

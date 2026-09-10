@@ -493,27 +493,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
-name = "efact-hardware-agent"
-version = "0.4.6"
-dependencies = [
- "axum",
- "hidapi",
- "serde",
- "serde_json",
- "serialport",
- "thiserror 1.0.69",
- "tokio",
- "toml",
- "tower-http",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "tray-icon",
- "windows-sys 0.59.0",
- "winit",
-]
-
-[[package]]
 name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1407,6 +1386,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "nubit-erp-hardware-agent"
+version = "0.4.6"
+dependencies = [
+ "axum",
+ "hidapi",
+ "serde",
+ "serde_json",
+ "serialport",
+ "thiserror 1.0.69",
+ "tokio",
+ "toml",
+ "tower-http",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "tray-icon",
+ "windows-sys 0.59.0",
+ "winit",
 ]
 
 [[package]]

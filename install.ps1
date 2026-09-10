@@ -1,21 +1,21 @@
-# efact-hardware-agent installer — Windows (PowerShell)
+# nubit-erp-hardware-agent installer — Windows (PowerShell)
 # Usage:
-#   iwr -useb https://raw.githubusercontent.com/nubitio/efact-hardware-agent/main/install.ps1 | iex
+#   iwr -useb https://raw.githubusercontent.com/nubitio/nubit-erp-hardware-agent/main/install.ps1 | iex
 
 $ErrorActionPreference = "Stop"
 
-$REPO    = "nubitio/efact-hardware-agent"
-$BINARY  = "efact-hardware-agent.exe"
+$REPO    = "nubitio/nubit-erp-hardware-agent"
+$BINARY  = "nubit-erp-hardware-agent.exe"
 $LEGACY  = "efact-printer-agent.exe"
-$ASSET   = "efact-hardware-agent-windows-x86_64.zip"
+$ASSET   = "nubit-erp-hardware-agent-windows-x86_64.zip"
 
-$INSTALL_DIR = "$env:LOCALAPPDATA\efact-hardware-agent"
-$CONFIG_DIR  = "$env:APPDATA\efact-hardware-agent"
+$INSTALL_DIR = "$env:LOCALAPPDATA\nubit-erp-hardware-agent"
+$CONFIG_DIR  = "$env:APPDATA\nubit-erp-hardware-agent"
 $LEGACY_CONFIG = "$env:APPDATA\efact-printer-agent"
 
-function Write-Info  { Write-Host "[efact-hardware-agent] $args" -ForegroundColor Cyan }
-function Write-Ok    { Write-Host "[efact-hardware-agent] $args" -ForegroundColor Green }
-function Write-Err   { Write-Host "[efact-hardware-agent] $args" -ForegroundColor Red; exit 1 }
+function Write-Info  { Write-Host "[nubit-erp-hardware-agent] $args" -ForegroundColor Cyan }
+function Write-Ok    { Write-Host "[nubit-erp-hardware-agent] $args" -ForegroundColor Green }
+function Write-Err   { Write-Host "[nubit-erp-hardware-agent] $args" -ForegroundColor Red; exit 1 }
 
 Write-Info "Fetching latest release..."
 $release = Invoke-RestMethod "https://api.github.com/repos/$REPO/releases/latest"
@@ -23,7 +23,7 @@ $TAG = $release.tag_name
 if (-not $TAG) { Write-Err "Could not determine latest release tag." }
 Write-Info "Latest release: $TAG"
 
-$TMP = Join-Path $env:TEMP "efact-hardware-agent-install"
+$TMP = Join-Path $env:TEMP "nubit-erp-hardware-agent-install"
 if (Test-Path $TMP) { Remove-Item $TMP -Recurse -Force }
 New-Item -ItemType Directory -Path $TMP | Out-Null
 
@@ -32,7 +32,7 @@ Write-Info "Downloading $ASSET..."
 Invoke-WebRequest -Uri $DOWNLOAD_URL -OutFile (Join-Path $TMP $ASSET)
 Expand-Archive -Path (Join-Path $TMP $ASSET) -DestinationPath $TMP -Force
 
-Get-Process "efact-hardware-agent","efact-printer-agent" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process "nubit-erp-hardware-agent","efact-printer-agent" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 New-Item -ItemType Directory -Path $INSTALL_DIR -Force | Out-Null
 Copy-Item (Join-Path $TMP $BINARY) (Join-Path $INSTALL_DIR $BINARY) -Force
@@ -55,7 +55,7 @@ if (Test-Path $exampleSrc) {
     Write-Ok "Reference config: $(Join-Path $CONFIG_DIR 'config.toml.example')"
 }
 
-$TASK_NAME = "efact-hardware-agent"
+$TASK_NAME = "nubit-erp-hardware-agent"
 $action = New-ScheduledTaskAction -Execute (Join-Path $INSTALL_DIR $BINARY)
 $trigger = New-ScheduledTaskTrigger -AtLogOn
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
@@ -63,6 +63,6 @@ Register-ScheduledTask -TaskName $TASK_NAME -Action $action -Trigger $trigger -S
 Unregister-ScheduledTask -TaskName "efact-printer-agent" -Confirm:$false -ErrorAction SilentlyContinue
 Start-ScheduledTask -TaskName $TASK_NAME
 
-Write-Ok "efact-hardware-agent $TAG installed successfully."
+Write-Ok "nubit-erp-hardware-agent $TAG installed successfully."
 Write-Ok "Agent running on http://127.0.0.1:8765"
 Write-Ok "Config: $(Join-Path $CONFIG_DIR 'config.toml')"

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-pub const APP_NAME: &str = "efact-hardware-agent";
+pub const APP_NAME: &str = "nubit-erp-hardware-agent";
 pub const LEGACY_APP_NAME: &str = "efact-printer-agent";
 pub const APP_DISPLAY_NAME: &str = "Nubit ERP Hardware Agent";
 

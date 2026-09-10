@@ -8,7 +8,7 @@ Local hardware agent for [Nubit ERP](https://github.com/nubitio). Bridges the we
 ## Architecture
 
 ```
-Nubit ERP Web POS  →  127.0.0.1:8765  →  efact-hardware-agent  →  printer / serial port
+Nubit ERP Web POS  →  127.0.0.1:8765  →  nubit-erp-hardware-agent  →  printer / serial port
 ```
 
 The agent runs in the background on the cashier machine. The POS uses `print_method = LOCAL_AGENT` and reads weight from `GET /scale/weight`.
@@ -18,13 +18,13 @@ The agent runs in the background on the cashier machine. The POS uses `print_met
 ### Linux / macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nubitio/efact-hardware-agent/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nubitio/nubit-erp-hardware-agent/main/install.sh | bash
 ```
 
 ### Windows (PowerShell)
 
 ```powershell
-iwr -useb https://raw.githubusercontent.com/nubitio/efact-hardware-agent/main/install.ps1 | iex
+iwr -useb https://raw.githubusercontent.com/nubitio/nubit-erp-hardware-agent/main/install.ps1 | iex
 ```
 
 The installer downloads the binary, writes `config.toml`, copies `config.toml.example` (reference, never overwritten on save), and registers autostart. On macOS the agent uses `ActivationPolicy::Accessory` so **no Dock icon** appears.
@@ -61,10 +61,10 @@ The installer downloads the binary, writes `config.toml`, copies `config.toml.ex
 Search order:
 
 1. `config.toml` next to the binary
-2. `~/.config/efact-hardware-agent/config.toml` (Linux / macOS)
-3. `%APPDATA%\efact-hardware-agent\config.toml` (Windows)
+2. `~/.config/nubit-erp-hardware-agent/config.toml` (Linux / macOS)
+3. `%APPDATA%\nubit-erp-hardware-agent\config.toml` (Windows)
 
-The `efact-hardware-agent` binary/configuration name and legacy `efact-printer-agent`
+The `nubit-erp-hardware-agent` binary/configuration name and legacy `efact-printer-agent`
 paths are retained for backward-compatible upgrades.
 
 ### End users (POS)
@@ -133,14 +133,14 @@ curl http://127.0.0.1:8765/health
 
 ```bash
 cargo build --release
-# binary: target/release/efact-hardware-agent
+# binary: target/release/nubit-erp-hardware-agent
 ```
 
 **Requirements:** Rust 1.75+, `libudev-dev` on Linux.
 
 ## Migration from efact-printer-agent
 
-- Binary renamed to `efact-hardware-agent`
+- Binary renamed to `nubit-erp-hardware-agent`
 - Installer keeps a `efact-printer-agent` symlink to the new binary
 - Legacy configs under `~/.config/efact-printer-agent/` still work
 - Same listen address: `127.0.0.1:8765`

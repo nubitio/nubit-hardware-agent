@@ -1,11 +1,11 @@
 [package]
-name = "efact-hardware-agent"
+name = "nubit-erp-hardware-agent"
 version = "0.4.6"
 edition = "2021"
 description = "Local hardware agent for Nubit ERP — thermal printers and RS-232 scales"
 
 [[bin]]
-name = "efact-hardware-agent"
+name = "nubit-erp-hardware-agent"
 path = "src/main.rs"
 
 [dependencies]
