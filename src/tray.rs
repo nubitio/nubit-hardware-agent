@@ -19,7 +19,7 @@ use winit::{
 use crate::{
     config::AgentConfig,
     config_store::ConfigStore,
-    icon::build_tray_icon,
+    icon::{build_tray_icon, is_template},
     panel::{Panel, PanelAction, Section},
     paths::{self, APP_DISPLAY_NAME},
     run_server,
@@ -213,6 +213,7 @@ impl TrayApp {
             .with_tooltip(tooltip)
             .with_menu(Box::new(menu))
             .with_icon(build_tray_icon(&self.config.tray_icon)?)
+            .with_icon_as_template(is_template(&self.config.tray_icon))
             .build()
             .map_err(|err| err.to_string())?;
 
@@ -243,6 +244,7 @@ impl TrayApp {
                 if let Err(err) = icon.set_icon(Some(tray_image)) {
                     warn!("Failed to update tray icon: {err}");
                 }
+                icon.set_icon_as_template(is_template(&self.config.tray_icon));
             }
         }
     }

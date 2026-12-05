@@ -167,7 +167,14 @@ EOF
     rm -f "${HOME}/Library/LaunchAgents/io.nubit.${legacy}.plist"
   done
   launchctl bootout "${DOMAIN}"/"${LABEL}" &>/dev/null || true
-  launchctl bootstrap "${DOMAIN}" "${PLIST}"
+  # bootout returns before the old service is gone; registering too soon fails with
+  # "Bootstrap failed: 5: Input/output error".
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    launchctl print "${DOMAIN}/${LABEL}" &>/dev/null || break
+    sleep 0.5
+  done
+  launchctl bootstrap "${DOMAIN}" "${PLIST}" 2>/dev/null \
+    || { sleep 2; launchctl bootstrap "${DOMAIN}" "${PLIST}"; }
   launchctl kickstart -k "${DOMAIN}"/"${LABEL}"
   ok "LaunchAgent registered and started (no Dock icon)."
 }

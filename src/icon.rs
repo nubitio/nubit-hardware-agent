@@ -18,6 +18,26 @@ impl TrayIconStyle {
     }
 }
 
+/// Whether the icon should be handed to macOS as a template image, which the system
+/// tints itself. A fixed dark glyph is invisible on a dark menu bar, and the bar's
+/// colour follows the wallpaper rather than the light or dark setting, so only the
+/// system knows which tint is right. Explicit styles are left as the person chose.
+pub fn is_template(style: &str) -> bool {
+    cfg!(target_os = "macos")
+        && !matches!(
+            style.trim().to_ascii_lowercase().as_str(),
+            "color"
+                | "brand"
+                | "blue"
+                | "light"
+                | "white"
+                | "dark"
+                | "black"
+                | "mono"
+                | "monochrome"
+        )
+}
+
 fn default_auto_style() -> TrayIconStyle {
     #[cfg(target_os = "windows")]
     {
