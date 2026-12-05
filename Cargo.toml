@@ -1,11 +1,14 @@
 [package]
-name = "efact-hardware-agent"
-version = "0.4.6"
+name = "nubit-hardware-agent"
+version = "0.5.0"
 edition = "2021"
-description = "Local hardware agent for eFact POS — thermal printers and RS-232 scales"
+description = "Local hardware agent for web apps — thermal printers and RS-232 scales over a localhost HTTP API"
+license = "MIT"
+repository = "https://github.com/nubitio/nubit-hardware-agent"
+authors = ["Nubit Labs"]
 
 [[bin]]
-name = "efact-hardware-agent"
+name = "nubit-hardware-agent"
 path = "src/main.rs"
 
 [dependencies]
@@ -18,13 +21,20 @@ toml = "0.8"
 hidapi = "2"
 serialport = "4"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "chrono"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 thiserror = "1"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 tracing-appender = "0.2"
 tray-icon = "0.22"
 winit = "0.30"
+# Panel window: egui drawn with wgpu inside the tray's own winit event loop.
+egui = { version = "0.35", default-features = false, features = ["default_fonts"] }
+egui-winit = { version = "0.35", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
+egui-wgpu = { version = "0.35", features = ["winit"] }
+pollster = "0.4"
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Devices_Communication", "Win32_Foundation"] }

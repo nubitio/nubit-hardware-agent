@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nubit-hardware-agent demo</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  button { font: inherit; padding: .4rem .9rem; margin-right: .5rem; }
+  pre { background: #f1f2f6; padding: .8rem; border-radius: 8px; overflow: auto; min-height: 3rem; }
+  #weight { font-size: 2.5rem; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<h1>nubit-hardware-agent demo</h1>
+<p>Open this file in a browser on a computer where the agent is running. It calls
+<code>http://127.0.0.1:8765</code> directly, the same way your app would.</p>
+
+<p><button id="health">Check agent</button><button id="printers">List printers</button>
+<button id="print">Print a test receipt</button></p>
+<pre id="out">Press a button.</pre>
+
+<h2>Scale</h2>
+<p id="weight">–</p>
+<p id="scale-note"></p>
+
+<script>
+const AGENT = 'http://127.0.0.1:8765';
+const out = document.getElementById('out');
+const show = (value) => { out.textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2); };
+
+async function call(path, init) {
+  const res = await fetch(AGENT + path, init);
+  const text = await res.text();
+  if (!res.ok) throw new Error(text || `HTTP ${res.status}`);
+  return text ? JSON.parse(text) : null;
+}
+const run = (task) => async () => {
+  try { show(await task()); } catch (err) { show(`Failed: ${err.message}`); }
+};
+
+document.getElementById('health').onclick = run(() => call('/health'));
+document.getElementById('printers').onclick = run(() => call('/printers'));
+document.getElementById('print').onclick = run(async () => {
+  const text = (s) => [...new TextEncoder().encode(s)];
+  const bytes = new Uint8Array([
+    0x1b, 0x40, 0x1b, 0x61, 0x01, ...text('nubit-hardware-agent\n'), ...text('demo receipt\n\n'),
+    0x1b, 0x61, 0x00, ...text(new Date().toISOString() + '\n\n\n\n'), 0x1d, 0x56, 0x42, 0x00,
+  ]);
+  await call('/print', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes });
+  return 'Sent to the printer.';
+});
+
+setInterval(async () => {
+  const weight = document.getElementById('weight');
+  const note = document.getElementById('scale-note');
+  try {
+    const res = await fetch(AGENT + '/scale/weight');
+    if (res.status === 503) { weight.textContent = '–'; note.textContent = 'The scale is turned off in the agent.'; return; }
+    const reading = await res.json();
+    weight.textContent = reading.kg == null ? '–' : `${reading.kg.toFixed(3)} kg`;
+    note.textContent = reading.kg == null ? (reading.last_error || 'Waiting for the scale…')
+      : reading.stable ? 'Stable' : 'Settling…';
+  } catch {
+    weight.textContent = '–';
+    note.textContent = 'The agent is not reachable.';
+  }
+}, 500);
+</script>
+</body>
+</html>

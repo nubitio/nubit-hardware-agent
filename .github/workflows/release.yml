@@ -18,23 +18,23 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact: efact-hardware-agent
-            archive: efact-hardware-agent-linux-x86_64.tar.gz
+            artifact: nubit-hardware-agent
+            archive: nubit-hardware-agent-linux-x86_64.tar.gz
 
           - os: macos-latest
             target: x86_64-apple-darwin
-            artifact: efact-hardware-agent
-            archive: efact-hardware-agent-macos-x86_64.tar.gz
+            artifact: nubit-hardware-agent
+            archive: nubit-hardware-agent-macos-x86_64.tar.gz
 
           - os: macos-latest
             target: aarch64-apple-darwin
-            artifact: efact-hardware-agent
-            archive: efact-hardware-agent-macos-arm64.tar.gz
+            artifact: nubit-hardware-agent
+            archive: nubit-hardware-agent-macos-arm64.tar.gz
 
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: efact-hardware-agent.exe
-            archive: efact-hardware-agent-windows-x86_64.zip
+            artifact: nubit-hardware-agent.exe
+            archive: nubit-hardware-agent-windows-x86_64.zip
 
     steps:
       - uses: actions/checkout@v4
@@ -60,15 +60,20 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install hidapi
 
+      - name: Run tests
+        run: cargo test --target ${{ matrix.target }}
+        # The x86_64 macOS binary is cross-compiled on an arm64 runner and cannot run there.
+        if: matrix.target != 'x86_64-apple-darwin'
+
       - name: Build release binary
         run: cargo build --release --target ${{ matrix.target }}
 
       - name: Package (Linux / macOS)
         if: runner.os != 'Windows'
         run: |
-          cp config.toml config.toml.example target/${{ matrix.target }}/release/
+          cp config.toml config.toml.example LICENSE target/${{ matrix.target }}/release/
           cd target/${{ matrix.target }}/release
-          tar czf "../../../${{ matrix.archive }}" ${{ matrix.artifact }} config.toml config.toml.example
+          tar czf "../../../${{ matrix.archive }}" ${{ matrix.artifact }} config.toml config.toml.example LICENSE
           cd -
 
       - name: Package (Windows)

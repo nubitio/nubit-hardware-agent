@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# efact-hardware-agent installer — Linux & macOS
-# Usage: curl -fsSL https://raw.githubusercontent.com/nubitio/efact-hardware-agent/main/install.sh | bash
+# nubit-hardware-agent installer — Linux & macOS
+# Usage: curl -fsSL https://raw.githubusercontent.com/nubitio/nubit-hardware-agent/main/install.sh | bash
 set -euo pipefail
 
-REPO="nubitio/efact-hardware-agent"
-BINARY="efact-hardware-agent"
-LEGACY_BINARY="efact-printer-agent"
+REPO="nubitio/nubit-hardware-agent"
+BINARY="nubit-hardware-agent"
 INSTALL_DIR="/usr/local/bin"
-CONFIG_DIR="${HOME}/.config/efact-hardware-agent"
-LEGACY_CONFIG_DIR="${HOME}/.config/efact-printer-agent"
+CONFIG_DIR="${HOME}/.config/nubit-hardware-agent"
+# Names earlier releases shipped under. Their services are stopped and their config is
+# carried over; newest first.
+LEGACY_NAMES="efact-hardware-agent efact-printer-agent"
 
-info()  { printf '\033[0;34m[efact-hardware-agent]\033[0m %s\n' "$*"; }
-ok()    { printf '\033[0;32m[efact-hardware-agent]\033[0m %s\n' "$*"; }
-err()   { printf '\033[0;31m[efact-hardware-agent]\033[0m %s\n' "$*" >&2; exit 1; }
+info()  { printf '\033[0;34m[nubit-hardware-agent]\033[0m %s\n' "$*"; }
+ok()    { printf '\033[0;32m[nubit-hardware-agent]\033[0m %s\n' "$*"; }
+err()   { printf '\033[0;31m[nubit-hardware-agent]\033[0m %s\n' "$*" >&2; exit 1; }
 
 need() { command -v "$1" &>/dev/null || err "Required tool not found: $1"; }
 need curl
@@ -24,14 +25,14 @@ ARCH="$(uname -m)"
 case "${OS}" in
   Linux)
     case "${ARCH}" in
-      x86_64) ASSET="efact-hardware-agent-linux-x86_64.tar.gz" ;;
+      x86_64) ASSET="nubit-hardware-agent-linux-x86_64.tar.gz" ;;
       *)      err "Unsupported architecture: ${ARCH}" ;;
     esac
     ;;
   Darwin)
     case "${ARCH}" in
-      x86_64)  ASSET="efact-hardware-agent-macos-x86_64.tar.gz" ;;
-      arm64)   ASSET="efact-hardware-agent-macos-arm64.tar.gz" ;;
+      x86_64)  ASSET="nubit-hardware-agent-macos-x86_64.tar.gz" ;;
+      arm64)   ASSET="nubit-hardware-agent-macos-arm64.tar.gz" ;;
       *)       err "Unsupported architecture: ${ARCH}" ;;
     esac
     ;;
@@ -78,16 +79,17 @@ else
   sudo install -m 755 "${TMP}/${BINARY}" "${INSTALL_DIR}/${BINARY}"
 fi
 
-# Keep legacy symlink so existing LaunchAgents/systemd units keep working.
-ln -sf "${INSTALL_DIR}/${BINARY}" "${INSTALL_DIR}/${LEGACY_BINARY}" 2>/dev/null || true
-
 mkdir -p "${CONFIG_DIR}"
 
 if [ ! -f "${CONFIG_DIR}/config.toml" ]; then
-  if [ -f "${LEGACY_CONFIG_DIR}/config.toml" ]; then
-    cp "${LEGACY_CONFIG_DIR}/config.toml" "${CONFIG_DIR}/config.toml"
-    info "Migrated config from ${LEGACY_CONFIG_DIR}/config.toml"
-  else
+  for legacy in ${LEGACY_NAMES}; do
+    if [ -f "${HOME}/.config/${legacy}/config.toml" ]; then
+      cp "${HOME}/.config/${legacy}/config.toml" "${CONFIG_DIR}/config.toml"
+      info "Migrated config from ${HOME}/.config/${legacy}/config.toml"
+      break
+    fi
+  done
+  if [ ! -f "${CONFIG_DIR}/config.toml" ]; then
     cp "${TMP}/config.toml" "${CONFIG_DIR}/config.toml"
     info "Default config written to ${CONFIG_DIR}/config.toml"
   fi
@@ -99,12 +101,11 @@ if [ -f "${TMP}/config.toml.example" ]; then
 fi
 
 setup_systemd() {
-  SERVICE_FILE="${HOME}/.config/systemd/user/efact-hardware-agent.service"
-  LEGACY_SERVICE="${HOME}/.config/systemd/user/efact-printer-agent.service"
+  SERVICE_FILE="${HOME}/.config/systemd/user/nubit-hardware-agent.service"
   mkdir -p "$(dirname "${SERVICE_FILE}")"
   cat > "${SERVICE_FILE}" <<EOF
 [Unit]
-Description=eFact Hardware Agent
+Description=Nubit Hardware Agent
 After=network.target
 
 [Service]
@@ -115,17 +116,18 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 EOF
-  systemctl --user disable --now efact-printer-agent 2>/dev/null || true
-  [ -f "${LEGACY_SERVICE}" ] && rm -f "${LEGACY_SERVICE}"
+  for legacy in ${LEGACY_NAMES}; do
+    systemctl --user disable --now "${legacy}" 2>/dev/null || true
+    rm -f "${HOME}/.config/systemd/user/${legacy}.service"
+  done
   systemctl --user daemon-reload
-  systemctl --user enable --now efact-hardware-agent
+  systemctl --user enable --now nubit-hardware-agent
   ok "systemd user service enabled and started."
 }
 
 setup_launchagent() {
-  PLIST="${HOME}/Library/LaunchAgents/io.nubit.efact-hardware-agent.plist"
-  LEGACY_PLIST="${HOME}/Library/LaunchAgents/io.nubit.efact-printer-agent.plist"
-  LABEL="io.nubit.efact-hardware-agent"
+  PLIST="${HOME}/Library/LaunchAgents/io.nubit.nubit-hardware-agent.plist"
+  LABEL="io.nubit.nubit-hardware-agent"
   DOMAIN="gui/$(id -u)"
   cat > "${PLIST}" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -146,19 +148,21 @@ setup_launchagent() {
   <key>ProcessType</key>
   <string>Background</string>
   <key>StandardOutPath</key>
-  <string>${HOME}/Library/Logs/efact-hardware-agent/agent.log</string>
+  <string>${HOME}/Library/Logs/nubit-hardware-agent/agent.log</string>
   <key>StandardErrorPath</key>
-  <string>${HOME}/Library/Logs/efact-hardware-agent/agent.log</string>
+  <string>${HOME}/Library/Logs/nubit-hardware-agent/agent.log</string>
 </dict>
 </plist>
 EOF
 
-  launchctl bootout "${DOMAIN}"/io.nubit.efact-printer-agent &>/dev/null || true
-  [ -f "${LEGACY_PLIST}" ] && rm -f "${LEGACY_PLIST}"
+  for legacy in ${LEGACY_NAMES}; do
+    launchctl bootout "${DOMAIN}/io.nubit.${legacy}" &>/dev/null || true
+    rm -f "${HOME}/Library/LaunchAgents/io.nubit.${legacy}.plist"
+  done
   launchctl bootout "${DOMAIN}"/"${LABEL}" &>/dev/null || true
   launchctl bootstrap "${DOMAIN}" "${PLIST}"
   launchctl kickstart -k "${DOMAIN}"/"${LABEL}"
-  ok "LaunchAgent registered and started (sin icono en el Dock)."
+  ok "LaunchAgent registered and started (no Dock icon)."
 }
 
 if [ "${OS}" = "Linux" ] && command -v systemctl &>/dev/null; then
@@ -167,6 +171,7 @@ elif [ "${OS}" = "Darwin" ]; then
   setup_launchagent
 fi
 
-ok "efact-hardware-agent ${TAG} installed successfully."
+ok "nubit-hardware-agent ${TAG} installed successfully."
 ok "Agent running on http://127.0.0.1:8765"
+ok "Panel: tray icon → Abrir panel"
 ok "Config: ${CONFIG_DIR}/config.toml"

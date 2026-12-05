@@ -192,7 +192,7 @@ public static class RawPrinterHelper {{
 Add-Type -TypeDefinition $code
 $bytes = [byte[]]@({bytes})
 $doc = New-Object RawPrinterHelper+DOCINFO
-$doc.pDocName = 'efact receipt'
+$doc.pDocName = 'nubit-hardware-agent'
 $doc.pDataType = 'RAW'
 $handle = [IntPtr]::Zero
 if (-not [RawPrinterHelper]::OpenPrinter($printerName, [ref]$handle, [IntPtr]::Zero)) {{ throw 'OpenPrinter failed' }}

@@ -1,136 +1,128 @@
-# efact-hardware-agent
+# nubit-hardware-agent
 
-Local hardware agent for [eFact](https://github.com/nubitio). Bridges the web POS to peripherals the browser cannot access directly:
+A small local agent that lets web apps use hardware the browser cannot reach on its own:
 
-- **Thermal printers** — ESC/POS via USB HID or the OS print spooler
-- **RS-232 scales** — continuous weight stream with multiple vendor parsers
+- **Thermal printers** — ESC/POS over USB HID or the OS print spooler
+- **RS-232 scales** — continuous weight stream, with parsers for the common vendors
 
-## Architecture
+It runs in the system tray, listens on `127.0.0.1:8765` only, and comes with a panel to
+watch its logs and change its settings. It is not tied to any product: any web POS, ERP or
+kiosk app can call it. Built by [Nubit Labs](https://nubit.io), MIT licensed.
 
 ```
-eFact Web POS  →  127.0.0.1:8765  →  efact-hardware-agent  →  printer / serial port
+your web app  →  http://127.0.0.1:8765  →  nubit-hardware-agent  →  printer / serial port
 ```
-
-The agent runs in the background on the cashier machine. The POS uses `print_method = LOCAL_AGENT` and reads weight from `GET /scale/weight`.
 
 ## Install
 
 ### Linux / macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nubitio/efact-hardware-agent/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nubitio/nubit-hardware-agent/main/install.sh | bash
 ```
 
 ### Windows (PowerShell)
 
 ```powershell
-iwr -useb https://raw.githubusercontent.com/nubitio/efact-hardware-agent/main/install.ps1 | iex
+iwr -useb https://raw.githubusercontent.com/nubitio/nubit-hardware-agent/main/install.ps1 | iex
 ```
 
-The installer downloads the binary, writes `config.toml`, copies `config.toml.example` (reference, never overwritten on save), and registers autostart. On macOS the agent uses `ActivationPolicy::Accessory` so **no Dock icon** appears.
+The installer downloads the binary, writes `config.toml`, copies `config.toml.example`
+(a commented reference, never overwritten on save), and registers autostart. On macOS the
+agent shows no Dock icon.
 
-## API
+## Panel
 
-### Printer
+Tray icon → **Abrir panel**.
 
-| Method | Endpoint    | Description              |
-|--------|-------------|--------------------------|
-| GET    | `/health`   | Agent and service status |
-| GET    | `/config`   | Current configuration    |
-| PUT    | `/config`   | Update printer / scale   |
-| GET    | `/printers` | HID and system printers  |
-| POST   | `/print`    | ESC/POS bytes (`application/octet-stream`) |
+| Section | What it does |
+|---------|--------------|
+| Resumen | Live weight, device status, recent activity |
+| Impresora | Send order (USB first or spooler first), system printer, USB IDs, test print |
+| Balanza | Port, protocol, serial parameters, stability, live reading with the raw frame |
+| Registros | Live log with level filter, search, follow and copy |
+| Agente | HTTP port, tray icon, config and log folders, reload, restart |
 
-### Scale
+The panel is a native window on Windows, macOS and Linux, drawn with
+[egui](https://github.com/emilk/egui) on the GPU. It needs no browser and no webview
+runtime, and it is part of the same binary. The window and the graphics device exist only
+while the panel is open; closed, the agent is just the tray icon and the local API.
 
-| Method | Endpoint           | Description                        |
-|--------|--------------------|------------------------------------|
-| GET    | `/scale/protocols` | Supported protocol IDs             |
-| GET    | `/scale/ports`     | Available serial ports             |
-| GET    | `/scale/status`    | Connection, protocol, last error   |
-| GET    | `/scale/weight`    | `{ kg, stable, raw, … }`           |
+It follows the system's light or dark theme until you pick one with the button at the
+bottom of the sidebar. Its interface is in Spanish.
 
-`stable: true` when the weight matches for `stable_reads` consecutive samples within `stable_window_ms`.
+## Use it from your app
 
-## Configuration
+```js
+const AGENT = 'http://127.0.0.1:8765';
 
-**Live file:** `config.toml` — edited by the POS or the agent; comments are stripped on save.
+// Print a receipt (raw ESC/POS bytes)
+await fetch(`${AGENT}/print`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/octet-stream' },
+  body: escposBytes, // Uint8Array
+});
 
-**Reference:** `config.toml.example` — English commented template; safe to keep open while editing; refreshed on reinstall.
-
-Search order:
-
-1. `config.toml` next to the binary
-2. `~/.config/efact-hardware-agent/config.toml` (Linux / macOS)
-3. `%APPDATA%\efact-hardware-agent\config.toml` (Windows)
-
-Legacy `efact-printer-agent` paths are still read for upgrades.
-
-### End users (POS)
-
-Open **Hardware local** in the POS header — printer spooler toggle, scale port, live weight. Basic settings persist automatically.
-
-### Technicians (advanced)
-
-1. Tray icon → **Abrir configuración** (opens the config folder)
-2. Read **`config.toml.example`** for field reference and protocol IDs
-3. Edit **`config.toml`** for protocol, baud rate, USB vendor IDs, etc.
-4. Tray icon → **Recargar configuración** to apply manual edits (printer + scale reconnect automatically)
-5. If you changed **`port`** or **`tray_icon`**, use **Reiniciar agente** instead
-6. Diagnose with:
-
-```bash
-curl http://127.0.0.1:8765/health
-curl http://127.0.0.1:8765/scale/ports
-curl http://127.0.0.1:8765/scale/weight   # inspect "raw" when kg is null
+// Read the scale
+const { kg, stable } = await (await fetch(`${AGENT}/scale/weight`)).json();
 ```
 
-If `raw` shows garbage, try `baud_rate = 4800` or a vendor-specific `protocol` (see example file).
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/health` | Agent and service status |
+| GET | `/printers` | USB HID and system printers |
+| POST | `/print` | ESC/POS bytes (`application/octet-stream`) |
+| GET | `/scale/weight` | `{ kg, stable, raw, … }` |
+| GET | `/scale/status` | Connection, protocol, last error |
+| GET | `/scale/ports` | Serial ports |
+| GET | `/scale/protocols` | Supported scale protocols |
+| GET, PUT | `/config` | Read and change settings |
 
-### Scale protocols
+## Documentation
 
-| ID | Typical hardware |
-|----|------------------|
-| `generic` | **Default** — first decimal in each line |
-| `excell` | Excell continuous ASCII (Peru retail) |
-| `cas` | CAS CI / LP / ER |
-| `toledo` | Mettler Toledo Prix, PS, Tiger |
-| `toledo_stx` | Toledo STX…ETX frames |
-| `mettler_sics` | Mettler MT-SICS |
-| `dibal` | Dibal G/M/L |
-| `kretz` | Kretz ARS / eKO (LATAM) |
-| `magellan` | Magellan / Datalogic |
-| `avery` | Avery Berkel |
-| `rahul` | `+00000.000kg` fixed-width variants |
+| | |
+|---|---|
+| [Integration guide](docs/integration.md) | Detecting the agent, printing, reading weight, browser rules (CORS, CSP, local network access) |
+| [API reference](docs/api.md) | Every endpoint, with request and response examples and status codes |
+| [Configuration](docs/configuration.md) | `config.toml` fields, file locations, logs |
+| [Scales](docs/scales.md) | Setup, protocols, reading the raw frame, adding a protocol |
+| [Troubleshooting](docs/troubleshooting.md) | Agent not found, nothing prints, no weight |
+| [Examples](examples/) | A copy-paste JavaScript client and a demo page you can open from disk |
+| [Contributing](CONTRIBUTING.md) | Build, code layout, ground rules, releases |
 
-Full list: `GET http://127.0.0.1:8765/scale/protocols`
+## Security
 
-## Port 8765 conflict (Docker / dev)
-
-The agent listens on **`127.0.0.1:8765` only**. If Docker maps another service to `*:8765`, `http://localhost:8765` may hit Symfony (404) instead of the agent because macOS resolves `localhost` to IPv6 first.
-
-**Fix:** the POS uses `http://127.0.0.1:8765`. Manual check:
-
-```bash
-curl http://127.0.0.1:8765/health
-```
+- The agent binds to `127.0.0.1` only. It is not reachable from other machines.
+- The hardware API is open to any page running in a browser on the same machine, without
+  authentication. That is what lets a hosted web app print, and it means any site the
+  user visits could also send a print job, read the weight or change the device settings.
+- The panel is a native window, not a web page. Reading the log, restarting the agent
+  and opening folders are done inside the process and are not exposed over HTTP.
 
 ## Build
 
 ```bash
 cargo build --release
-# binary: target/release/efact-hardware-agent
+# binary: target/release/nubit-hardware-agent
 ```
 
-**Requirements:** Rust 1.75+, `libudev-dev` on Linux.
+**Requirements:** a recent stable Rust toolchain. On Linux: `libudev-dev`, `libgtk-3-dev`,
+`libayatana-appindicator3-dev`, `libxdo-dev`.
 
-## Migration from efact-printer-agent
+`nubit-hardware-agent --panel` opens the panel on start; `--panel=balanza` (or
+`impresora`, `registros`, `agente`) opens it on that section. The panel needs a GPU driver
+with Vulkan, Metal, DirectX 12 or OpenGL; if none is found the agent logs the error and
+keeps running from the tray.
 
-- Binary renamed to `efact-hardware-agent`
-- Installer keeps a `efact-printer-agent` symlink to the new binary
-- Legacy configs under `~/.config/efact-printer-agent/` still work
-- Same listen address: `127.0.0.1:8765`
+## Upgrading from efact-hardware-agent
+
+This project was previously released as `efact-hardware-agent` (and before that,
+`efact-printer-agent`). The HTTP API and the default port are unchanged, so existing
+clients keep working.
+
+- The installer stops and removes the old autostart entry and copies the old `config.toml`.
+- Without the installer, old config locations are still read if no new one exists.
 
 ## License
 
-MIT
+[MIT](LICENSE)

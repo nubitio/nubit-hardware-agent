@@ -1,13 +1,13 @@
 use std::path::PathBuf;
 
-pub const APP_NAME: &str = "efact-hardware-agent";
-pub const LEGACY_APP_NAME: &str = "efact-printer-agent";
-pub const APP_DISPLAY_NAME: &str = "Nubit ERP Hardware Agent";
+pub const APP_NAME: &str = "nubit-hardware-agent";
+/// Names the agent shipped under before; their config files are still read on upgrade.
+pub const LEGACY_APP_NAMES: [&str; 2] = ["efact-hardware-agent", "efact-printer-agent"];
+pub const APP_DISPLAY_NAME: &str = "Nubit Hardware Agent";
+pub const LOG_FILE_NAME: &str = "agent.log";
 
 pub fn config_dir() -> PathBuf {
-    resolve_config_dir(APP_NAME)
-        .or_else(|| resolve_config_dir(LEGACY_APP_NAME))
-        .unwrap_or_else(fallback_config_dir)
+    resolve_config_dir(APP_NAME).unwrap_or_else(fallback_config_dir)
 }
 
 pub fn log_dir() -> PathBuf {
@@ -38,6 +38,10 @@ pub fn log_dir() -> PathBuf {
     }
 }
 
+pub fn log_file() -> PathBuf {
+    log_dir().join(LOG_FILE_NAME)
+}
+
 pub fn config_file_candidates() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
 
@@ -48,7 +52,7 @@ pub fn config_file_candidates() -> Vec<PathBuf> {
         candidates.push(exe_dir);
     }
 
-    for app_name in [APP_NAME, LEGACY_APP_NAME] {
+    for app_name in std::iter::once(APP_NAME).chain(LEGACY_APP_NAMES) {
         if let Some(path) = resolve_config_file(app_name) {
             candidates.push(path);
         }
@@ -82,7 +86,6 @@ fn fallback_config_dir() -> PathBuf {
 
 pub fn default_config_path() -> PathBuf {
     resolve_config_dir(APP_NAME)
-        .or_else(|| resolve_config_dir(LEGACY_APP_NAME))
         .map(|dir| dir.join("config.toml"))
         .unwrap_or_else(|| fallback_config_dir().join("config.toml"))
 }

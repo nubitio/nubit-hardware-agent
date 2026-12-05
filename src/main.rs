@@ -6,6 +6,8 @@
 mod config;
 mod config_store;
 mod icon;
+mod logs;
+mod panel;
 mod paths;
 mod printer;
 mod scale;
@@ -21,7 +23,7 @@ use axum::{
     Router,
 };
 use serde_json::{json, Value};
-use std::{future::Future, sync::Arc};
+use std::{future::Future, sync::Arc, time::Duration};
 use tracing::info;
 
 use config_store::{AgentConfigUpdate, ConfigStore, ConfigStoreError};
@@ -33,6 +35,9 @@ struct AppState {
     config_store: Arc<ConfigStore>,
     printer: Arc<PrinterManager>,
     scale: Arc<ScaleManager>,
+    tray: Arc<tray::TrayHandle>,
+    /// Port the HTTP server is bound to; differs from the config after an unapplied change.
+    listening_port: u16,
     version: &'static str,
 }
 
@@ -45,22 +50,32 @@ fn main() {
     let state = AppState {
         printer: Arc::new(PrinterManager::new(Arc::clone(&config_store))),
         scale,
+        tray: Arc::new(tray::TrayHandle::default()),
+        listening_port: config_store.get().port,
         config_store,
         version: env!("CARGO_PKG_VERSION"),
     };
 
-    tray::run(state);
+    // `--panel` opens the panel on start (used when restarting from it); `--panel=balanza`
+    // opens it on that section.
+    let open_panel = std::env::args().find_map(|arg| {
+        let section = arg.strip_prefix("--panel")?;
+        Some(panel::Section::from_arg(section.trim_start_matches('=')))
+    });
+    tray::run(state, open_panel);
 }
 
 fn init_tracing() {
-    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "efact_hardware_agent=info".into());
+    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "nubit_hardware_agent=info".into());
     let log_dir = paths::log_dir();
     let _ = std::fs::create_dir_all(&log_dir);
 
-    let file_appender = tracing_appender::rolling::never(log_dir, "agent.log");
+    let file_appender = tracing_appender::rolling::never(log_dir, paths::LOG_FILE_NAME);
     let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
 
+    // Local time with its UTC offset: the people reading this file are at the machine.
     tracing_subscriber::fmt()
+        .with_timer(tracing_subscriber::fmt::time::ChronoLocal::rfc_3339())
         .with_env_filter(filter)
         .with_ansi(false)
         .with_writer(non_blocking)
@@ -71,9 +86,9 @@ fn init_tracing() {
 
 pub(crate) async fn run_server(
     state: AppState,
-    port: u16,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
+    let port = state.listening_port;
     let app = Router::new()
         .route("/health", get(health))
         .route("/config", get(get_config).put(put_config))
@@ -87,15 +102,32 @@ pub(crate) async fn run_server(
         .with_state(state);
 
     let addr = format!("127.0.0.1:{port}");
-    info!("efact-hardware-agent listening on http://{addr}");
+    let listener = bind_with_retry(&addr).await?;
+    info!("nubit-hardware-agent listening on http://{addr}");
 
-    let listener = tokio::net::TcpListener::bind(&addr).await?;
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await
         .unwrap();
 
     Ok(())
+}
+
+/// A restart starts the new process before the old one has released the port, so give
+/// the previous instance a few seconds to go away before giving up.
+async fn bind_with_retry(addr: &str) -> std::io::Result<tokio::net::TcpListener> {
+    const ATTEMPTS: u32 = 20;
+    let mut attempt = 1;
+    loop {
+        match tokio::net::TcpListener::bind(addr).await {
+            Ok(listener) => return Ok(listener),
+            Err(err) if err.kind() == std::io::ErrorKind::AddrInUse && attempt < ATTEMPTS => {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 async fn cors_and_pna(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -165,6 +197,7 @@ async fn put_config(
     match state.config_store.save(next) {
         Ok(path) => {
             state.scale.reload();
+            state.tray.send(tray::AgentCommand::ConfigChanged);
             Ok(Json(json!({
                 "ok": true,
                 "path": path.display().to_string(),

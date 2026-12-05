@@ -1,4 +1,9 @@
-use std::{process::Command, sync::Arc, thread};
+use std::{
+    process::Command,
+    sync::{Arc, OnceLock},
+    thread,
+    time::Instant,
+};
 
 use tokio::sync::oneshot;
 use tracing::{error, info, warn};
@@ -8,13 +13,14 @@ use tray_icon::{
 };
 use winit::{
     application::ApplicationHandler,
-    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
 };
 
 use crate::{
     config::AgentConfig,
     config_store::ConfigStore,
     icon::build_tray_icon,
+    panel::{Panel, PanelAction, Section},
     paths::{self, APP_DISPLAY_NAME},
     run_server,
     scale::ScaleManager,
@@ -24,14 +30,36 @@ use crate::{
 #[derive(Debug, Clone)]
 enum UserEvent {
     Menu(MenuEvent),
+    Command(AgentCommand),
+    /// The panel wants a frame at this time.
+    PanelRepaint(Instant),
 }
 
-pub(crate) fn run(state: AppState) {
+/// Requests the HTTP side (`PUT /config`) sends to the tray event loop.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum AgentCommand {
+    /// The stored configuration changed; refresh the tray status and icon.
+    ConfigChanged,
+}
+
+/// Lets the HTTP server reach the tray event loop, which only exists once the tray runs.
+#[derive(Default)]
+pub(crate) struct TrayHandle {
+    proxy: OnceLock<EventLoopProxy<UserEvent>>,
+}
+
+impl TrayHandle {
+    /// Returns false when the event loop is not running (yet, or any more).
+    pub(crate) fn send(&self, command: AgentCommand) -> bool {
+        self.proxy
+            .get()
+            .is_some_and(|proxy| proxy.send_event(UserEvent::Command(command)).is_ok())
+    }
+}
+
+pub(crate) fn run(state: AppState, open_panel: Option<Section>) {
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
-    let config_store = Arc::clone(&state.config_store);
-    let scale = Arc::clone(&state.scale);
-    let tray_config = config_store.get();
-    let port = tray_config.port;
+    let tray_state = state.clone();
 
     let server_thread = thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -44,13 +72,13 @@ pub(crate) fn run(state: AppState) {
                 let _ = shutdown_rx.await;
             };
 
-            if let Err(err) = run_server(state, port, shutdown).await {
+            if let Err(err) = run_server(state, shutdown).await {
                 error!("Failed to run hardware agent server: {err}");
             }
         });
     });
 
-    if let Err(err) = run_tray_app(config_store, scale, shutdown_tx) {
+    if let Err(err) = run_tray_app(tray_state, shutdown_tx, open_panel) {
         error!("Tray application failed: {err}");
     }
 
@@ -58,18 +86,20 @@ pub(crate) fn run(state: AppState) {
 }
 
 fn run_tray_app(
-    config_store: Arc<ConfigStore>,
-    scale: Arc<ScaleManager>,
+    state: AppState,
     shutdown_tx: oneshot::Sender<()>,
+    open_panel: Option<Section>,
 ) -> Result<(), String> {
     let event_loop = build_event_loop()?;
+    let _ = state.tray.proxy.set(event_loop.create_proxy());
 
     let menu_proxy = event_loop.create_proxy();
     MenuEvent::set_event_handler(Some(move |event| {
         let _ = menu_proxy.send_event(UserEvent::Menu(event));
     }));
 
-    let mut app = TrayApp::new(config_store, scale, shutdown_tx, event_loop.create_proxy());
+    let mut app = TrayApp::new(state, shutdown_tx, event_loop.create_proxy());
+    app.open_panel_on_start = open_panel;
     event_loop.run_app(&mut app).map_err(|err| err.to_string())
 }
 
@@ -98,9 +128,13 @@ struct TrayApp {
     config: AgentConfig,
     listening_port: u16,
     shutdown_tx: Option<oneshot::Sender<()>>,
+    state: AppState,
     event_proxy: EventLoopProxy<UserEvent>,
+    open_panel_on_start: Option<Section>,
+    panel: Option<Panel>,
     tray_icon: Option<tray_icon::TrayIcon>,
     status_item: Option<MenuItem>,
+    open_panel_item: Option<MenuItem>,
     reload_config_item: Option<MenuItem>,
     restart_item: Option<MenuItem>,
     open_config_item: Option<MenuItem>,
@@ -110,11 +144,12 @@ struct TrayApp {
 
 impl TrayApp {
     fn new(
-        config_store: Arc<ConfigStore>,
-        scale: Arc<ScaleManager>,
+        state: AppState,
         shutdown_tx: oneshot::Sender<()>,
         event_proxy: EventLoopProxy<UserEvent>,
     ) -> Self {
+        let config_store = Arc::clone(&state.config_store);
+        let scale = Arc::clone(&state.scale);
         let config = config_store.get();
         let listening_port = config.port;
 
@@ -124,9 +159,13 @@ impl TrayApp {
             listening_port,
             config,
             shutdown_tx: Some(shutdown_tx),
+            state,
             event_proxy,
+            open_panel_on_start: None,
+            panel: None,
             tray_icon: None,
             status_item: None,
+            open_panel_item: None,
             reload_config_item: None,
             restart_item: None,
             open_config_item: None,
@@ -139,19 +178,23 @@ impl TrayApp {
         let menu = Menu::new();
         let status_text = status_label(&self.config, self.listening_port);
         let status_item = MenuItem::new(status_text, false, None);
+        let open_panel_item = MenuItem::new("Abrir panel", true, None);
         let reload_config_item = MenuItem::new("Recargar configuración", true, None);
         let restart_item = MenuItem::new("Reiniciar agente", true, None);
-        let open_config_item = MenuItem::new("Abrir configuración", true, None);
-        let open_logs_item = MenuItem::new("Abrir registros", true, None);
+        let open_config_item = MenuItem::new("Abrir carpeta de configuración", true, None);
+        let open_logs_item = MenuItem::new("Abrir carpeta de registros", true, None);
         let quit_item = MenuItem::new("Salir", true, None);
 
         menu.append(&status_item).map_err(|err| err.to_string())?;
         menu.append(&PredefinedMenuItem::separator())
             .map_err(|err| err.to_string())?;
+        menu.append(&open_panel_item)
+            .map_err(|err| err.to_string())?;
+        menu.append(&PredefinedMenuItem::separator())
+            .map_err(|err| err.to_string())?;
         menu.append(&reload_config_item)
             .map_err(|err| err.to_string())?;
-        menu.append(&restart_item)
-            .map_err(|err| err.to_string())?;
+        menu.append(&restart_item).map_err(|err| err.to_string())?;
         menu.append(&PredefinedMenuItem::separator())
             .map_err(|err| err.to_string())?;
         menu.append(&open_config_item)
@@ -174,6 +217,7 @@ impl TrayApp {
             .map_err(|err| err.to_string())?;
 
         self.status_item = Some(status_item);
+        self.open_panel_item = Some(open_panel_item);
         self.reload_config_item = Some(reload_config_item);
         self.restart_item = Some(restart_item);
         self.open_config_item = Some(open_config_item);
@@ -209,6 +253,9 @@ impl TrayApp {
                 self.config = config;
                 self.scale.reload();
                 self.refresh_tray_status();
+                if let Some(panel) = &mut self.panel {
+                    panel.config_changed();
+                }
                 info!("Configuration reloaded from disk");
 
                 if self.config.port != self.listening_port {
@@ -223,9 +270,47 @@ impl TrayApp {
         }
     }
 
+    /// Opens the panel window, or brings it to the front if it is already open.
+    fn open_panel(&mut self, event_loop: &ActiveEventLoop, section: Option<Section>) {
+        if let Some(panel) = &mut self.panel {
+            if let Some(section) = section {
+                panel.show_section(section);
+            }
+            panel.focus();
+            return;
+        }
+
+        let proxy = self.event_proxy.clone();
+        let wake = move |when| {
+            let _ = proxy.send_event(UserEvent::PanelRepaint(when));
+        };
+        let section = section.unwrap_or(Section::Overview);
+        match Panel::open(event_loop, self.state.clone(), section, wake) {
+            Ok(panel) => self.panel = Some(panel),
+            Err(err) => error!("Failed to open the panel: {err}"),
+        }
+    }
+
+    fn handle_panel_actions(&mut self, actions: Vec<PanelAction>, event_loop: &ActiveEventLoop) {
+        for action in actions {
+            match action {
+                PanelAction::ConfigChanged => {
+                    self.config = self.config_store.get();
+                    self.refresh_tray_status();
+                }
+                PanelAction::Restart => return self.restart_agent(event_loop),
+            }
+        }
+    }
+
     fn restart_agent(&mut self, event_loop: &ActiveEventLoop) {
+        let mut args: Vec<&str> = Vec::new();
+        if self.panel.is_some() {
+            args.push("--panel");
+        }
+
         match std::env::current_exe() {
-            Ok(exe) => match Command::new(exe).spawn() {
+            Ok(exe) => match Command::new(exe).args(args).spawn() {
                 Ok(_) => info!("Spawned new agent process for restart"),
                 Err(err) => warn!("Failed to spawn agent restart: {err}"),
             },
@@ -239,6 +324,15 @@ impl TrayApp {
     }
 
     fn handle_menu_event(&mut self, event: MenuEvent, event_loop: &ActiveEventLoop) {
+        if self
+            .open_panel_item
+            .as_ref()
+            .is_some_and(|item| event.id == *item.id())
+        {
+            self.open_panel(event_loop, None);
+            return;
+        }
+
         if self
             .reload_config_item
             .as_ref()
@@ -262,7 +356,13 @@ impl TrayApp {
             .as_ref()
             .is_some_and(|item| event.id == *item.id())
         {
-            if let Err(err) = open_folder(paths::config_dir()) {
+            let folder = self
+                .config_store
+                .path()
+                .parent()
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(paths::config_dir);
+            if let Err(err) = open_folder(folder) {
                 warn!("Failed to open config folder: {err}");
             }
             return;
@@ -295,14 +395,31 @@ impl TrayApp {
 impl ApplicationHandler<UserEvent> for TrayApp {
     fn window_event(
         &mut self,
-        _event_loop: &ActiveEventLoop,
-        _window_id: winit::window::WindowId,
-        _event: winit::event::WindowEvent,
+        event_loop: &ActiveEventLoop,
+        window_id: winit::window::WindowId,
+        event: winit::event::WindowEvent,
     ) {
+        let Some(panel) = self.panel.as_mut().filter(|panel| panel.id() == window_id) else {
+            return;
+        };
+
+        let outcome = panel.on_window_event(event);
+        // Closing the panel frees the window and the GPU; the agent keeps running in the tray.
+        if outcome.close {
+            self.panel = None;
+        }
+        self.handle_panel_actions(outcome.actions, event_loop);
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let wake_at = self.panel.as_mut().and_then(Panel::before_sleep);
+        event_loop.set_control_flow(match wake_at {
+            Some(when) => ControlFlow::WaitUntil(when),
+            None => ControlFlow::Wait,
+        });
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        let _ = &self.event_proxy;
         if self.tray_icon.is_none() {
             if let Err(err) = self.build_tray() {
                 error!("Failed to create tray icon: {err}");
@@ -310,6 +427,11 @@ impl ApplicationHandler<UserEvent> for TrayApp {
                     let _ = shutdown_tx.send(());
                 }
                 event_loop.exit();
+                return;
+            }
+
+            if let Some(section) = self.open_panel_on_start.take() {
+                self.open_panel(event_loop, Some(section));
             }
         }
     }
@@ -317,6 +439,18 @@ impl ApplicationHandler<UserEvent> for TrayApp {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::Menu(event) => self.handle_menu_event(event, event_loop),
+            UserEvent::Command(AgentCommand::ConfigChanged) => {
+                self.config = self.config_store.get();
+                self.refresh_tray_status();
+                if let Some(panel) = &mut self.panel {
+                    panel.config_changed();
+                }
+            }
+            UserEvent::PanelRepaint(when) => {
+                if let Some(panel) = &mut self.panel {
+                    panel.schedule(when);
+                }
+            }
         }
     }
 
@@ -355,7 +489,7 @@ fn status_label(config: &AgentConfig, listening_port: u16) -> String {
     format!("{printer} | {scale} | {port}")
 }
 
-fn open_folder(path: std::path::PathBuf) -> Result<(), std::io::Error> {
+pub(crate) fn open_folder(path: std::path::PathBuf) -> Result<(), std::io::Error> {
     std::fs::create_dir_all(&path)?;
 
     #[cfg(target_os = "windows")]
