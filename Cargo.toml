@@ -1,6 +1,6 @@
 [package]
 name = "nubit-hardware-agent"
-version = "0.5.2"
+version = "0.5.3"
 edition = "2021"
 description = "Local hardware agent for web apps — thermal printers and RS-232 scales over a localhost HTTP API"
 license = "MIT"
