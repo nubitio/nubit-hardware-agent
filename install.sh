@@ -57,18 +57,25 @@ if [ "${OS}" = "Linux" ]; then
 fi
 
 info "Fetching latest release..."
-TAG="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
-  | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')"
+# The tag comes from the redirect of the releases page, not from api.github.com: the API
+# allows 60 anonymous requests an hour per IP, which a shared connection soon runs out of.
+TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest" \
+  | sed -n 's|.*/releases/tag/||p')"
 
-[ -n "${TAG}" ] || err "Could not determine latest release tag."
-info "Latest release: ${TAG}"
+if [ -n "${TAG}" ]; then
+  info "Latest release: ${TAG}"
+  DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${TAG}/${ASSET}"
+else
+  TAG="(latest)"
+  DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/${ASSET}"
+fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}"' EXIT
 
-DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${TAG}/${ASSET}"
 info "Downloading ${ASSET}..."
-curl -fsSL "${DOWNLOAD_URL}" -o "${TMP}/${ASSET}"
+curl -fsSL "${DOWNLOAD_URL}" -o "${TMP}/${ASSET}" \
+  || err "Could not download ${DOWNLOAD_URL}"
 
 tar -xzf "${TMP}/${ASSET}" -C "${TMP}"
 

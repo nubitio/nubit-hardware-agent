@@ -18,16 +18,28 @@ function Write-Ok    { Write-Host "[nubit-hardware-agent] $args" -ForegroundColo
 function Write-Err   { Write-Host "[nubit-hardware-agent] $args" -ForegroundColor Red; exit 1 }
 
 Write-Info "Fetching latest release..."
-$release = Invoke-RestMethod "https://api.github.com/repos/$REPO/releases/latest"
-$TAG = $release.tag_name
-if (-not $TAG) { Write-Err "Could not determine latest release tag." }
-Write-Info "Latest release: $TAG"
+# The tag comes from the redirect of the releases page, not from api.github.com: the API
+# allows 60 anonymous requests an hour per IP, which a shared connection soon runs out of.
+$TAG = $null
+try {
+    $latest = Invoke-WebRequest -Uri "https://github.com/$REPO/releases/latest" -Method Head -UseBasicParsing
+    $final = $latest.BaseResponse.ResponseUri
+    if (-not $final) { $final = $latest.BaseResponse.RequestMessage.RequestUri }
+    if ("$final" -match '/releases/tag/(.+)$') { $TAG = $Matches[1] }
+} catch { }
+
+if ($TAG) {
+    Write-Info "Latest release: $TAG"
+    $DOWNLOAD_URL = "https://github.com/$REPO/releases/download/$TAG/$ASSET"
+} else {
+    $TAG = "(latest)"
+    $DOWNLOAD_URL = "https://github.com/$REPO/releases/latest/download/$ASSET"
+}
 
 $TMP = Join-Path $env:TEMP "nubit-hardware-agent-install"
 if (Test-Path $TMP) { Remove-Item $TMP -Recurse -Force }
 New-Item -ItemType Directory -Path $TMP | Out-Null
 
-$DOWNLOAD_URL = "https://github.com/$REPO/releases/download/$TAG/$ASSET"
 Write-Info "Downloading $ASSET..."
 Invoke-WebRequest -Uri $DOWNLOAD_URL -OutFile (Join-Path $TMP $ASSET)
 Expand-Archive -Path (Join-Path $TMP $ASSET) -DestinationPath $TMP -Force
