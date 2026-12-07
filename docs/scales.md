@@ -27,17 +27,20 @@ specific one when the generic parser reads the wrong number.
 | `generic` | Anything line-based | The number followed by a unit (`kg`, `g`, `lb`, `oz`); without a unit, the first number with decimals, read as kg |
 | `excell` | Excell | Continuous ASCII stream |
 | `cas` | CAS CI / LP / ER | `WGT:` and `WT` prefixed lines |
-| `toledo` | Mettler Toledo Prix, PS, Tiger | Line with weight and unit |
-| `toledo_stx` | Toledo | Frames between STX and ETX |
-| `mettler_sics` | Mettler | MT-SICS replies (`S S`, `SI`) |
+| `toledo` | Mettler Toledo Prix, PS, Tiger | Line with weight and unit. Not verified on a real unit |
+| `toledo_stx` | Toledo | Frames between STX and ETX with the weight as text. Not verified on a real unit |
 | `dibal` | Dibal G / M / L | Fixed-width weight |
 | `kretz` | Kretz ARS / eKO | Numeric stream |
-| `magellan` | Magellan / Datalogic scanner-scales | Lines with the weight embedded |
 | `avery` | Avery Berkel FX / XI | Continuous stream with separators |
 | `rahul` | Low-cost fixed-width scales | `+00000.000kg` and similar |
 
 Every specific protocol falls back to the generic parser when its own format does not
-match. Weights in grams or pounds are converted to kilograms.
+match. Weights in grams, pounds or ounces are converted to kilograms.
+
+The agent only listens: the scale must be set to send its weight continuously. Scales
+that answer only when asked (MT-SICS, Magellan / Datalogic scanner-scales) are not
+supported. `mettler_sics` and `magellan` were listed until 0.5.3; a configuration that
+names them is read as `generic`.
 
 ## Stable weight
 

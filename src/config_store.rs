@@ -143,7 +143,16 @@ impl ConfigStore {
 /// is still used as written, with the problem in the log.
 fn checked(agent: AgentConfig) -> AgentConfig {
     match agent.clone().normalized() {
-        Ok(normalized) => normalized,
+        Ok(normalized) => {
+            if normalized.scale.protocol != agent.scale.protocol {
+                tracing::warn!(
+                    "Scale protocol \"{}\" in config.toml is read as \"{}\"",
+                    agent.scale.protocol,
+                    normalized.scale.protocol
+                );
+            }
+            normalized
+        }
         Err(message) => {
             tracing::warn!("config.toml has an invalid value: {message}");
             agent
@@ -182,7 +191,6 @@ pub struct AgentConfigUpdate {
 pub struct PrinterConfigUpdate {
     pub usb_vendor_id: Option<String>,
     pub usb_product_id: Option<String>,
-    pub usb_endpoint: Option<u8>,
     pub chunk_size: Option<usize>,
     pub system_printer_name: Option<String>,
     pub prefer_system_backend: Option<bool>,
@@ -206,9 +214,6 @@ impl AgentConfigUpdate {
             }
             if let Some(v) = printer.usb_product_id {
                 next.printer.usb_product_id = Some(v);
-            }
-            if let Some(v) = printer.usb_endpoint {
-                next.printer.usb_endpoint = v;
             }
             if let Some(v) = printer.chunk_size {
                 next.printer.chunk_size = v;

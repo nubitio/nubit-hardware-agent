@@ -155,7 +155,6 @@ the device serial number.
     "allowed_origins": [],
     "usb_vendor_id": null,
     "usb_product_id": null,
-    "usb_endpoint": 1,
     "chunk_size": 4096,
     "system_printer_name": null,
     "prefer_system_backend": false,

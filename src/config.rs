@@ -39,10 +39,8 @@ pub struct PrinterConfig {
     /// Specific USB product_id to target (hex string).
     pub usb_product_id: Option<String>,
 
-    /// USB output endpoint address. Default: 0x01 (most thermal printers).
-    #[serde(default = "default_endpoint")]
-    pub usb_endpoint: u8,
-
+    // `usb_endpoint` was a setting until 0.5.3. Nothing ever read it (HID writes do not
+    // take an endpoint), so it is gone; the key is ignored in files that still have it.
     /// Chunk size in bytes when writing to USB. Default: 4096
     #[serde(default = "default_chunk_size")]
     pub chunk_size: usize,
@@ -106,10 +104,6 @@ fn default_panel_theme() -> String {
     "auto".to_string()
 }
 
-fn default_endpoint() -> u8 {
-    0x01
-}
-
 fn default_chunk_size() -> usize {
     4096
 }
@@ -151,7 +145,6 @@ impl Default for PrinterConfig {
         Self {
             usb_vendor_id: None,
             usb_product_id: None,
-            usb_endpoint: default_endpoint(),
             chunk_size: default_chunk_size(),
             system_printer_name: None,
             prefer_system_backend: false,
@@ -267,11 +260,15 @@ impl AgentConfig {
 
         let scale = &mut self.scale;
         clean(&mut scale.serial_port);
-        if crate::scale::ScaleProtocol::parse_id(&scale.protocol).is_none() {
-            return Err(format!(
-                "Protocolo de balanza desconocido: {}.",
-                scale.protocol
-            ));
+        // Aliases and retired ids are stored under the id the panel lists.
+        match crate::scale::ScaleProtocol::parse_id(&scale.protocol) {
+            Some(protocol) => scale.protocol = protocol.info().id.to_string(),
+            None => {
+                return Err(format!(
+                    "Protocolo de balanza desconocido: {}.",
+                    scale.protocol
+                ));
+            }
         }
         scale.parity = scale.parity.trim().to_ascii_lowercase();
         if !["none", "odd", "even"].contains(&scale.parity.as_str()) {
@@ -314,6 +311,10 @@ mod tests {
         bad.scale.enabled = true;
         assert!(bad.normalized().is_err());
 
+        let mut retired = AgentConfig::default();
+        retired.scale.protocol = "Magellan".into();
+        assert_eq!(retired.normalized().unwrap().scale.protocol, "generic");
+
         let mut bad = AgentConfig::default();
         bad.scale.protocol = "nope".into();
         assert!(bad.normalized().is_err());
@@ -353,6 +354,13 @@ mod tests {
         };
         let text = toml::to_string_pretty(&config).unwrap();
         assert_eq!(toml::from_str::<AgentConfig>(&text).unwrap(), config);
+    }
+
+    #[test]
+    fn retired_keys_in_old_files_are_ignored() {
+        let config: AgentConfig = toml::from_str("usb_endpoint = 1\nchunk_size = 64").unwrap();
+        assert_eq!(config.printer.chunk_size, 64);
+        assert!(!toml::to_string(&config).unwrap().contains("usb_endpoint"));
     }
 
     #[test]

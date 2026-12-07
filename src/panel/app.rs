@@ -861,14 +861,6 @@ impl PanelApp {
                     );
                 },
             );
-            rows.row(
-                ui,
-                "Endpoint de salida",
-                "Casi todas las térmicas usan 1.",
-                |ui| {
-                    number(ui, &mut draft.usb_endpoint, saved.usb_endpoint, 0..=255);
-                },
-            );
             rows.row(ui, "Tamaño de bloque", "Bytes por escritura USB.", |ui| {
                 number(ui, &mut draft.chunk_size, saved.chunk_size, 2..=65536);
             });

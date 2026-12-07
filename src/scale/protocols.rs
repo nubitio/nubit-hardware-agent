@@ -30,19 +30,13 @@ pub const SUPPORTED_PROTOCOLS: &[ProtocolInfo] = &[
     ProtocolInfo {
         id: "toledo",
         name: "Toledo / Mettler (continuo)",
-        description: "Mettler Toledo Prix, PS, Tiger (línea con peso y unidad)",
+        description: "Línea de texto con peso y unidad. Sin verificar con un equipo real",
         default_baud_rate: 9600,
     },
     ProtocolInfo {
         id: "toledo_stx",
         name: "Toledo STX/ETX",
-        description: "Tramas enmarcadas STX…ETX con peso en ASCII",
-        default_baud_rate: 9600,
-    },
-    ProtocolInfo {
-        id: "mettler_sics",
-        name: "Mettler MT-SICS",
-        description: "Respuestas SICS (S S, SI) con peso y unidad SI",
+        description: "Tramas STX…ETX con el peso en texto. Sin verificar con un equipo real",
         default_baud_rate: 9600,
     },
     ProtocolInfo {
@@ -55,12 +49,6 @@ pub const SUPPORTED_PROTOCOLS: &[ProtocolInfo] = &[
         id: "kretz",
         name: "Kretz",
         description: "Kretz ARS/eKO (muy usada en LATAM, stream numérico)",
-        default_baud_rate: 9600,
-    },
-    ProtocolInfo {
-        id: "magellan",
-        name: "Magellan / Datalogic",
-        description: "Scanner-balanza retail, líneas con peso embebido",
         default_baud_rate: 9600,
     },
     ProtocolInfo {
@@ -84,10 +72,8 @@ pub enum ScaleProtocol {
     Cas,
     Toledo,
     ToledoStx,
-    MettlerSics,
     Dibal,
     Kretz,
-    Magellan,
     Avery,
     Rahul,
 }
@@ -97,13 +83,15 @@ impl ScaleProtocol {
         match id.trim().to_ascii_lowercase().as_str() {
             "excell" => Some(Self::Excell),
             "generic" | "generico" | "genérico" => Some(Self::Generic),
+            // Listed until 0.5.3. Both are request/response protocols and the agent only
+            // listens, so they never did more than the generic parser. Configs that name
+            // them keep working.
+            "magellan" | "datalogic" | "mettler_sics" | "mt-sics" | "sics" => Some(Self::Generic),
             "cas" => Some(Self::Cas),
             "toledo" | "mettler" | "toledo_continuous" => Some(Self::Toledo),
             "toledo_stx" | "toledo-stx" | "stx" => Some(Self::ToledoStx),
-            "mettler_sics" | "mt-sics" | "sics" => Some(Self::MettlerSics),
             "dibal" => Some(Self::Dibal),
             "kretz" => Some(Self::Kretz),
-            "magellan" | "datalogic" => Some(Self::Magellan),
             "avery" | "avery_berkel" | "berkel" => Some(Self::Avery),
             "rahul" | "china" | "fixed" => Some(Self::Rahul),
             _ => None,
@@ -126,10 +114,8 @@ impl ScaleProtocol {
             Self::Cas => parse_cas(&line).or_else(|| parse_generic(&line)),
             Self::Toledo => parse_toledo(&line).or_else(|| parse_generic(&line)),
             Self::ToledoStx => parse_toledo_stx(raw).or_else(|| parse_toledo(&line)),
-            Self::MettlerSics => parse_mettler_sics(&line).or_else(|| parse_generic(&line)),
             Self::Dibal => parse_dibal(&line).or_else(|| parse_generic(&line)),
             Self::Kretz => parse_kretz(&line).or_else(|| parse_generic(&line)),
-            Self::Magellan => parse_magellan(&line).or_else(|| parse_generic(&line)),
             Self::Avery => parse_avery(&line).or_else(|| parse_generic(&line)),
             Self::Rahul => parse_rahul(&line).or_else(|| parse_generic(&line)),
         }
@@ -251,15 +237,6 @@ fn parse_toledo_stx(raw: &str) -> Option<ParsedWeight> {
     parse_toledo(frame)
 }
 
-fn parse_mettler_sics(line: &str) -> Option<ParsedWeight> {
-    // "S S     0.525 kg" or "SI     0.525 kg"
-    let parts: Vec<&str> = line.split_whitespace().collect();
-    if parts.len() >= 3 && (parts[0] == "S" || parts[0] == "SI") {
-        return parse_generic(&parts[2..].join(" "));
-    }
-    parse_generic(line)
-}
-
 fn parse_dibal(line: &str) -> Option<ParsedWeight> {
     // Often: <STX>PPPPPP.UUUkg<ETX> or plain decimal with kg
     parse_generic(line)
@@ -272,14 +249,6 @@ fn parse_kretz(line: &str) -> Option<ParsedWeight> {
         .skip_while(|c| !c.is_ascii_digit() && *c != '+' && *c != '-')
         .collect::<String>();
     parse_generic(&digits)
-}
-
-fn parse_magellan(line: &str) -> Option<ParsedWeight> {
-    // Embedded weight fields in longer retail lines.
-    if let Some(parsed) = parse_generic(line) {
-        return Some(parsed);
-    }
-    None
 }
 
 fn parse_avery(line: &str) -> Option<ParsedWeight> {
@@ -388,11 +357,28 @@ mod tests {
     }
 
     #[test]
-    fn mettler_sics_response() {
-        let parsed = ScaleProtocol::MettlerSics
+    fn retired_protocol_ids_read_as_generic() {
+        for id in ["magellan", "mettler_sics", "sics"] {
+            assert_eq!(
+                ScaleProtocol::parse_id(id),
+                Some(ScaleProtocol::Generic),
+                "{id}"
+            );
+        }
+        // A reply in the MT-SICS shape still parses through the generic parser.
+        let parsed = ScaleProtocol::Generic
             .parse_line("S S     0.125 kg")
             .unwrap();
         assert!((parsed.value - 0.125).abs() < f64::EPSILON);
+        assert_eq!(parsed.unit, WeightUnit::Kg);
+    }
+
+    #[test]
+    fn every_listed_protocol_has_a_parser() {
+        for info in SUPPORTED_PROTOCOLS {
+            let protocol = ScaleProtocol::parse_id(info.id).unwrap();
+            assert_eq!(protocol.info().id, info.id);
+        }
     }
 
     #[test]

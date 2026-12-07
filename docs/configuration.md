@@ -46,7 +46,6 @@ An origin is scheme, host and port exactly as the browser shows them, without a 
 | `system_printer_name` | not set | Spooler printer to use. Not set means the OS default printer |
 | `usb_vendor_id` | not set | Hex, e.g. `"04b8"`. Limits USB detection to this vendor |
 | `usb_product_id` | not set | Hex. With `usb_vendor_id`, opens exactly that device |
-| `usb_endpoint` | `1` | USB output endpoint |
 | `chunk_size` | `4096` | Bytes per USB write |
 
 Without `usb_vendor_id`, the agent picks the first USB HID device from a vendor it knows:

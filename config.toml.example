@@ -32,7 +32,6 @@ port = 8765
 # Optional USB targeting (hex strings, no 0x prefix):
 # usb_vendor_id = "04b8"    # Epson
 # usb_product_id = "0202"
-# usb_endpoint = 1          # default 0x01
 # chunk_size = 4096
 
 # ── Scale (RS-232) ────────────────────────────────────────────────────────────
@@ -52,12 +51,10 @@ enabled = false
 #   generic      — the number followed by a unit, else the first decimal (default)
 #   excell       — Excell continuous ASCII stream (common in Peru retail)
 #   cas          — CAS CI / LP / ER (WGT:, WT prefixes)
-#   toledo       — Mettler Toledo Prix, PS, Tiger
-#   toledo_stx   — Toledo STX…ETX framed lines
-#   mettler_sics — Mettler MT-SICS (S S, SI responses)
+#   toledo       — Mettler Toledo Prix, PS, Tiger (not verified on a real unit)
+#   toledo_stx   — Toledo STX…ETX framed lines (not verified on a real unit)
 #   dibal        — Dibal G/M/L retail scales
 #   kretz        — Kretz ARS / eKO (LATAM)
-#   magellan     — Magellan / Datalogic scanner-scales
 #   avery        — Avery Berkel FX / XI
 #   rahul        — fixed-width +00000.000kg style
 

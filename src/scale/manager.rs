@@ -318,6 +318,17 @@ fn run_reader(
         port_name,
         protocol.info().id
     );
+    if !config
+        .protocol
+        .trim()
+        .eq_ignore_ascii_case(protocol.info().id)
+    {
+        tracing::warn!(
+            "Protocol \"{}\" in the configuration is read as \"{}\"",
+            config.protocol.trim(),
+            protocol.info().id
+        );
+    }
 
     if let Ok(mut st) = status.write() {
         st.connected = true;
