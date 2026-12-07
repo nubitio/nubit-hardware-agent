@@ -83,7 +83,7 @@ mod tests {
         ] {
             let (rgba, width, height) = decode(png_for(style)).unwrap();
             assert_eq!(width, height);
-            assert!(rgba.chunks_exact(4).any(|pixel| pixel[3] > 0));
+            assert!(rgba.iter().skip(3).step_by(4).any(|alpha| *alpha > 0));
         }
     }
 
