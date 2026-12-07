@@ -6,7 +6,7 @@ on:
       - "v*.*.*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -61,30 +61,45 @@ jobs:
         run: brew install hidapi
 
       - name: Run tests
-        run: cargo test --target ${{ matrix.target }}
+        run: cargo test --locked --target ${{ matrix.target }}
         # The x86_64 macOS binary is cross-compiled on an arm64 runner and cannot run there.
         if: matrix.target != 'x86_64-apple-darwin'
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Install cargo-about
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      # Licenses of everything linked into the binary. Fails on a license that is not
+      # accepted in about.toml.
+      - name: Third-party notices
+        run: cargo about generate --locked about.hbs -o THIRD-PARTY-NOTICES.html
 
       - name: Package (Linux / macOS)
         if: runner.os != 'Windows'
         run: |
-          cp config.toml config.toml.example LICENSE target/${{ matrix.target }}/release/
+          cp config.toml config.toml.example LICENSE THIRD-PARTY-NOTICES.html target/${{ matrix.target }}/release/
+          cp assets/fonts/OFL.txt target/${{ matrix.target }}/release/LICENSE-Lexend-OFL.txt
           cd target/${{ matrix.target }}/release
-          tar czf "../../../${{ matrix.archive }}" ${{ matrix.artifact }} config.toml config.toml.example LICENSE
+          tar czf "../../../${{ matrix.archive }}" ${{ matrix.artifact }} config.toml config.toml.example LICENSE LICENSE-Lexend-OFL.txt THIRD-PARTY-NOTICES.html
           cd -
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Copy-Item config.toml, config.toml.example "target\${{ matrix.target }}\release\"
+          Copy-Item config.toml, config.toml.example, LICENSE, THIRD-PARTY-NOTICES.html "target\${{ matrix.target }}\release\"
+          Copy-Item assets\fonts\OFL.txt "target\${{ matrix.target }}\release\LICENSE-Lexend-OFL.txt"
           Compress-Archive `
             -Path "target\${{ matrix.target }}\release\${{ matrix.artifact }}", `
                   "target\${{ matrix.target }}\release\config.toml", `
-                  "target\${{ matrix.target }}\release\config.toml.example" `
+                  "target\${{ matrix.target }}\release\config.toml.example", `
+                  "target\${{ matrix.target }}\release\LICENSE", `
+                  "target\${{ matrix.target }}\release\LICENSE-Lexend-OFL.txt", `
+                  "target\${{ matrix.target }}\release\THIRD-PARTY-NOTICES.html" `
             -DestinationPath "${{ matrix.archive }}"
 
       - name: Upload artifact
@@ -97,6 +112,8 @@ jobs:
     name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -105,6 +122,10 @@ jobs:
         with:
           path: dist/
           merge-multiple: true
+
+      # The installers check the archive they download against this file.
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS
 
       - name: Create Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2

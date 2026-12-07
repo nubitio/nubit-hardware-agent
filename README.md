@@ -93,9 +93,14 @@ const { kg, stable } = await (await fetch(`${AGENT}/scale/weight`)).json();
 ## Security
 
 - The agent binds to `127.0.0.1` only. It is not reachable from other machines.
-- The hardware API is open to any page running in a browser on the same machine, without
-  authentication. That is what lets a hosted web app print, and it means any site the
-  user visits could also send a print job, read the weight or change the device settings.
+- By default the hardware API is open to any page running in a browser on the same
+  machine, without authentication. That is what lets a hosted web app print, and it means
+  any site the user visits could also send a print job, read the weight or change the
+  device settings. Set `allowed_origins` to the addresses of your app to close that:
+  requests from any other site get `403`. See [configuration](docs/configuration.md#agent).
+- Requests whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` are refused, so another
+  domain cannot reach the agent by resolving to the loopback address.
+- `PUT /config` applies the same validation as the panel.
 - The panel is a native window, not a web page. Reading the log, restarting the agent
   and opening folders are done inside the process and are not exposed over HTTP.
 
@@ -125,4 +130,12 @@ clients keep working.
 
 ## License
 
-[MIT](LICENSE)
+The source code is [MIT](LICENSE) licensed.
+
+Release archives include `THIRD-PARTY-NOTICES.html`, the licenses of the libraries and
+fonts built into the binary. It is generated with
+[`cargo-about`](https://github.com/EmbarkStudios/cargo-about) from `about.toml`.
+
+The Nubit name, logo and isotype (`assets/brand`, `assets/tray`, the app icon) are
+trademarks of Nubit Labs and are not covered by the MIT license. A fork that is
+distributed must use its own name and artwork.

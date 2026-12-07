@@ -77,6 +77,23 @@ info "Downloading ${ASSET}..."
 curl -fsSL "${DOWNLOAD_URL}" -o "${TMP}/${ASSET}" \
   || err "Could not download ${DOWNLOAD_URL}"
 
+# Check the archive against the checksums published with the release. Releases up to
+# v0.5.3 have no checksum file.
+if curl -fsSL "${DOWNLOAD_URL%/*}/SHA256SUMS" -o "${TMP}/SHA256SUMS" 2>/dev/null; then
+  EXPECTED="$(awk -v f="${ASSET}" '$2 == f || $2 == "*" f { print $1 }' "${TMP}/SHA256SUMS")"
+  if command -v sha256sum &>/dev/null; then
+    ACTUAL="$(sha256sum "${TMP}/${ASSET}" | awk '{ print $1 }')"
+  else
+    ACTUAL="$(shasum -a 256 "${TMP}/${ASSET}" | awk '{ print $1 }')"
+  fi
+  if [ -z "${EXPECTED}" ] || [ "${EXPECTED}" != "${ACTUAL}" ]; then
+    err "Checksum mismatch for ${ASSET}: the download is incomplete or was altered."
+  fi
+  ok "Checksum verified."
+else
+  info "This release has no checksum file; skipping verification."
+fi
+
 tar -xzf "${TMP}/${ASSET}" -C "${TMP}"
 
 if [ -w "${INSTALL_DIR}" ]; then
@@ -117,8 +134,11 @@ After=network.target
 
 [Service]
 ExecStart=${INSTALL_DIR}/${BINARY}
+# The agent exits with an error code to be restarted ("Reiniciar agente"), and when the
+# desktop is not ready for a tray icon yet. "Salir" exits cleanly and stays stopped.
+Environment=NUBIT_HARDWARE_AGENT_SUPERVISED=1
 Restart=on-failure
-RestartSec=5
+RestartSec=2
 
 [Install]
 WantedBy=default.target
@@ -148,10 +168,21 @@ setup_launchagent() {
   <array>
     <string>${INSTALL_DIR}/${BINARY}</string>
   </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>NUBIT_HARDWARE_AGENT_SUPERVISED</key>
+    <string>1</string>
+  </dict>
   <key>RunAtLoad</key>
   <true/>
+  <!-- Restarted after a crash or "Reiniciar agente" (error exit code); "Salir" stays stopped. -->
   <key>KeepAlive</key>
-  <true/>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>2</integer>
   <key>ProcessType</key>
   <string>Background</string>
   <key>StandardOutPath</key>

@@ -42,6 +42,28 @@ New-Item -ItemType Directory -Path $TMP | Out-Null
 
 Write-Info "Downloading $ASSET..."
 Invoke-WebRequest -Uri $DOWNLOAD_URL -OutFile (Join-Path $TMP $ASSET)
+# Check the archive against the checksums published with the release. Releases up to
+# v0.5.3 have no checksum file.
+$sumsFile = Join-Path $TMP "SHA256SUMS"
+$haveSums = $true
+try {
+    Invoke-WebRequest -Uri ($DOWNLOAD_URL -replace '/[^/]+$', '/SHA256SUMS') -OutFile $sumsFile -UseBasicParsing
+} catch { $haveSums = $false }
+if ($haveSums) {
+    $expected = $null
+    foreach ($line in Get-Content $sumsFile) {
+        $parts = $line -split '\s+', 2
+        if ($parts.Count -eq 2 -and $parts[1].TrimStart('*') -eq $ASSET) { $expected = $parts[0] }
+    }
+    $actual = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $TMP $ASSET)).Hash
+    if (-not $expected -or $expected -ne $actual) {
+        Write-Err "Checksum mismatch for ${ASSET}: the download is incomplete or was altered."
+    }
+    Write-Ok "Checksum verified."
+} else {
+    Write-Info "This release has no checksum file; skipping verification."
+}
+
 Expand-Archive -Path (Join-Path $TMP $ASSET) -DestinationPath $TMP -Force
 
 Get-Process (@("nubit-hardware-agent") + $LEGACY_NAMES) -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -75,7 +97,9 @@ if (Test-Path $exampleSrc) {
 $TASK_NAME = "nubit-hardware-agent"
 $action = New-ScheduledTaskAction -Execute (Join-Path $INSTALL_DIR $BINARY)
 $trigger = New-ScheduledTaskTrigger -AtLogOn
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+# ExecutionTimeLimit zero: without it Windows stops the task after 72 hours of running.
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+    -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 Register-ScheduledTask -TaskName $TASK_NAME -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
 foreach ($legacy in $LEGACY_NAMES) {
     Unregister-ScheduledTask -TaskName $legacy -Confirm:$false -ErrorAction SilentlyContinue
