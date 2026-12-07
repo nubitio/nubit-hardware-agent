@@ -101,6 +101,8 @@ const { kg, stable } = await (await fetch(`${AGENT}/scale/weight`)).json();
 - Requests whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` are refused, so another
   domain cannot reach the agent by resolving to the loopback address.
 - `PUT /config` applies the same validation as the panel.
+- The agent updates itself only from releases whose manifest is signed with the project's
+  Ed25519 key. See [Updates](docs/configuration.md#updates).
 - The panel is a native window, not a web page. Reading the log, restarting the agent
   and opening folders are done inside the process and are not exposed over HTTP.
 

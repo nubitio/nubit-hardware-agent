@@ -57,3 +57,18 @@ To try changes without touching your installed agent, put a `config.toml` with a
 Pushing a tag `vX.Y.Z` builds the binaries for Linux, macOS and Windows and publishes a
 GitHub release. The install scripts download the assets of the latest release, so asset
 names in `.github/workflows/release.yml` and in `install.sh` / `install.ps1` must match.
+
+### Update signing key
+
+Running agents install a release only if `update.json` is signed with the project's
+Ed25519 key. The release workflow signs it with the `UPDATE_SIGNING_KEY` repository secret
+(a PEM private key); the public half is `TRUSTED_KEYS` in `src/update.rs`.
+
+- Keep a copy of the private key outside GitHub: secrets cannot be read back, and without
+  the key no installed agent accepts a new release.
+- To replace the key, add the new public key to `TRUSTED_KEYS`, publish that release
+  signed with the old key, and only then switch the secret. Remove the old public key a
+  few releases later.
+- To check a release by hand:
+  `openssl pkeyutl -verify -pubin -inkey pub.pem -rawin -in update.json -sigfile update.json.sig`
+

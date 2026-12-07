@@ -13,6 +13,7 @@ mod printer;
 mod scale;
 mod system_printer;
 mod tray;
+mod update;
 
 use axum::{
     body::Bytes,
@@ -40,6 +41,7 @@ struct AppState {
     printer: Arc<PrinterManager>,
     scale: Arc<ScaleManager>,
     tray: Arc<tray::TrayHandle>,
+    updater: Arc<update::Updater>,
     /// Port the HTTP server is bound to; differs from the config after an unapplied change.
     listening_port: u16,
     /// Set when the HTTP server could not start; the tray and the panel show it.
@@ -48,15 +50,26 @@ struct AppState {
 }
 
 fn main() {
+    // Fix the executable's path before anything can move it.
+    paths::exe_path();
+
+    // The updater runs a downloaded build with this flag before installing it.
+    if std::env::args().any(|arg| arg == "--version") {
+        println!("{}", update::version_line(env!("CARGO_PKG_VERSION")));
+        return;
+    }
+
     let log_guard = init_tracing();
 
     let config_store = Arc::new(ConfigStore::load());
     let scale = Arc::new(ScaleManager::new(Arc::clone(&config_store)));
 
+    let tray = Arc::new(tray::TrayHandle::default());
     let state = AppState {
         printer: Arc::new(PrinterManager::new(Arc::clone(&config_store))),
         scale,
-        tray: Arc::new(tray::TrayHandle::default()),
+        updater: update::Updater::start(Arc::clone(&config_store), Arc::clone(&tray)),
+        tray,
         listening_port: config_store.get().port,
         server_error: Arc::default(),
         config_store,
@@ -339,6 +352,7 @@ async fn print_raw(
     State(state): State<AppState>,
     body: Bytes,
 ) -> Result<StatusCode, (StatusCode, Json<Value>)> {
+    state.updater.activity.touch();
     if body.is_empty() {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -377,6 +391,7 @@ async fn scale_status(State(state): State<AppState>) -> Json<Value> {
 async fn scale_weight(
     State(state): State<AppState>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    state.updater.activity.touch();
     match state.scale.weight() {
         Ok(reading) => Ok(Json(json!(reading))),
         Err(ScaleError::Disabled) => Err((

@@ -26,6 +26,9 @@ accepted = [
     "Unicode-3.0",
     # File-level copyleft: fine to link, changes to those files must be published.
     "MPL-2.0",
+    # Permissive data license of the Mozilla root certificate list (webpki-roots), used
+    # to check the release server's TLS certificate when the agent updates itself.
+    "CDLA-Permissive-2.0",
     # Fonts embedded by egui.
     "OFL-1.1",
     "Ubuntu-font-1.0",

@@ -22,21 +22,25 @@ jobs:
             target: x86_64-unknown-linux-gnu
             artifact: nubit-hardware-agent
             archive: nubit-hardware-agent-linux-x86_64.tar.gz
+            binary: nubit-hardware-agent-linux-x86_64
 
           - os: macos-latest
             target: x86_64-apple-darwin
             artifact: nubit-hardware-agent
             archive: nubit-hardware-agent-macos-x86_64.tar.gz
+            binary: nubit-hardware-agent-macos-x86_64
 
           - os: macos-latest
             target: aarch64-apple-darwin
             artifact: nubit-hardware-agent
             archive: nubit-hardware-agent-macos-arm64.tar.gz
+            binary: nubit-hardware-agent-macos-arm64
 
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: nubit-hardware-agent.exe
             archive: nubit-hardware-agent-windows-x86_64.zip
+            binary: nubit-hardware-agent-windows-x86_64.exe
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -103,11 +107,19 @@ jobs:
                   "target\${{ matrix.target }}\release\THIRD-PARTY-NOTICES.html" `
             -DestinationPath "${{ matrix.archive }}"
 
+      # The bare binary, for agents that update themselves: they download it directly
+      # and check it against the signed update.json.
+      - name: Binary for self-update
+        shell: bash
+        run: cp "target/${{ matrix.target }}/release/${{ matrix.artifact }}" "${{ matrix.binary }}"
+
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.archive }}
-          path: ${{ matrix.archive }}
+          path: |
+            ${{ matrix.archive }}
+            ${{ matrix.binary }}
 
   release:
     name: Publish GitHub Release
@@ -123,6 +135,20 @@ jobs:
         with:
           path: dist/
           merge-multiple: true
+
+      # update.json lists the version and the hash of each binary; running agents install
+      # a release only if its signature verifies against the key built into them
+      # (src/update.rs). Without the secret this step fails, and so does the release.
+      - name: Signed update manifest
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          python3 .github/scripts/update-manifest.py dist "$GITHUB_REF_NAME"
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+          openssl pkeyutl -sign -inkey "$key" -rawin -in dist/update.json -out dist/update.json.sig
+          test "$(wc -c < dist/update.json.sig)" -eq 64
 
       # The installers check the archive they download against this file.
       - name: Checksums

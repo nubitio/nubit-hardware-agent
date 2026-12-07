@@ -6,6 +6,13 @@ pub const LEGACY_APP_NAMES: [&str; 2] = ["efact-hardware-agent", "efact-printer-
 pub const APP_DISPLAY_NAME: &str = "Nubit Hardware Agent";
 pub const LOG_FILE_NAME: &str = "agent.log";
 
+/// The path this process was started from, read once at startup: after an update moves
+/// the running file aside, the system may report its new name.
+pub fn exe_path() -> &'static std::path::Path {
+    static EXE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    EXE.get_or_init(|| std::env::current_exe().unwrap_or_else(|_| PathBuf::from(APP_NAME)))
+}
+
 pub fn config_dir() -> PathBuf {
     resolve_config_dir(APP_NAME).unwrap_or_else(fallback_config_dir)
 }

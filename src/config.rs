@@ -17,6 +17,11 @@ pub struct AgentConfig {
     #[serde(default = "default_panel_theme")]
     pub panel_theme: String,
 
+    /// New versions: auto (install when the agent is not in use), notify (only show them
+    /// in the panel) or off. Only changed from the panel or the file.
+    #[serde(default = "default_auto_update")]
+    pub auto_update: String,
+
     /// Web origins allowed to call the API, e.g. "https://app.example.com".
     /// Empty: any page in a browser on this machine can call it.
     /// Only changed from the panel or the file, never through the API.
@@ -100,6 +105,10 @@ fn default_tray_icon() -> String {
     "auto".to_string()
 }
 
+fn default_auto_update() -> String {
+    "auto".to_string()
+}
+
 fn default_panel_theme() -> String {
     "auto".to_string()
 }
@@ -175,6 +184,7 @@ impl Default for AgentConfig {
             port: default_port(),
             tray_icon: default_tray_icon(),
             panel_theme: default_panel_theme(),
+            auto_update: default_auto_update(),
             allowed_origins: Vec::new(),
             printer: PrinterConfig::default(),
             scale: ScaleConfig::default(),
@@ -221,6 +231,11 @@ impl AgentConfig {
         self.panel_theme = self.panel_theme.trim().to_ascii_lowercase();
         if !["auto", "dark", "light"].contains(&self.panel_theme.as_str()) {
             return Err("Tema del panel: usa auto, dark o light.".into());
+        }
+
+        self.auto_update = self.auto_update.trim().to_ascii_lowercase();
+        if !crate::update::UpdateMode::IDS.contains(&self.auto_update.as_str()) {
+            return Err("Actualizaciones: usa auto, notify u off.".into());
         }
 
         let mut origins = Vec::new();
@@ -386,6 +401,24 @@ mod tests {
         let config: AgentConfig = toml::from_str("usb_endpoint = 1\nchunk_size = 64").unwrap();
         assert_eq!(config.printer.chunk_size, 64);
         assert!(!toml::to_string(&config).unwrap().contains("usb_endpoint"));
+    }
+
+    #[test]
+    fn auto_update_defaults_to_auto_and_is_validated() {
+        let config: AgentConfig = toml::from_str("port = 9000").unwrap();
+        assert_eq!(config.auto_update, "auto");
+
+        let config = AgentConfig {
+            auto_update: " Notify ".into(),
+            ..Default::default()
+        };
+        assert_eq!(config.normalized().unwrap().auto_update, "notify");
+
+        let config = AgentConfig {
+            auto_update: "weekly".into(),
+            ..Default::default()
+        };
+        assert!(config.normalized().is_err());
     }
 
     #[test]

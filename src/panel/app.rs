@@ -18,6 +18,7 @@ use crate::{
     config::AgentConfig,
     logs, paths,
     scale::{ScaleStatus, SerialPortInfo, WeightReading, SUPPORTED_PROTOCOLS},
+    update::UpdateState,
     AppState,
 };
 
@@ -1249,6 +1250,62 @@ impl PanelApp {
             });
         });
 
+        let updater = std::sync::Arc::clone(&self.state.updater);
+        let version = self.state.version;
+        widgets::group_title(ui, &th, "Actualizaciones");
+        widgets::group(ui, &th, |rows, ui| {
+            let state = updater.state();
+            let (status, action) = update_summary(&state);
+            let title = format!("Versión {version}");
+            rows.row(ui, &title, &status, |ui| {
+                let (label, install) = match action {
+                    UpdateAction::Check => ("Buscar ahora", false),
+                    UpdateAction::Install => ("Instalar ahora", true),
+                    UpdateAction::Busy => return,
+                };
+                let kind = if install {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Ghost
+                };
+                if widgets::button(ui, &th, kind, None, label).clicked() {
+                    if install {
+                        updater.install_now();
+                    } else {
+                        updater.check_now();
+                    }
+                }
+            });
+            rows.row(
+                ui,
+                "Versiones nuevas",
+                "Automático las instala cuando el agente lleva 10 minutos sin imprimir ni pesar; el agente se reinicia unos segundos. Solo se instalan versiones firmadas por Nubit Labs.",
+                |ui| {
+                    let options = [
+                        ("auto", "Instalar automáticamente"),
+                        ("notify", "Solo avisar"),
+                        ("off", "No buscar"),
+                    ];
+                    let label = options
+                        .iter()
+                        .find(|(id, _)| *id == draft.auto_update)
+                        .map_or(draft.auto_update.as_str(), |(_, name)| name)
+                        .to_owned();
+                    let combo = egui::ComboBox::from_id_salt("auto-update")
+                        .width(250.0)
+                        .selected_text(label)
+                        .show_ui(ui, |ui| {
+                            for (id, name) in options {
+                                ui.selectable_value(&mut draft.auto_update, id.to_owned(), name);
+                            }
+                        });
+                    if draft.auto_update != saved.auto_update {
+                        widgets::mark_modified(ui, combo.response.rect);
+                    }
+                },
+            );
+        });
+
         widgets::group_title(ui, &th, "Seguridad");
         widgets::group(ui, &th, |rows, ui| {
             let hint = if draft.allowed_origins.is_empty() {
@@ -1598,6 +1655,40 @@ fn path_line(ui: &mut Ui, th: &Theme, path: &str) {
 }
 
 /// Text field for a value that may be left empty ("not set").
+enum UpdateAction {
+    Check,
+    Install,
+    /// Nothing to press while the updater is working.
+    Busy,
+}
+
+/// The line under the installed version, and the button that goes with it.
+fn update_summary(state: &UpdateState) -> (String, UpdateAction) {
+    match state {
+        UpdateState::Idle => ("Aún no se ha buscado.".into(), UpdateAction::Check),
+        UpdateState::Checking => ("Buscando versiones nuevas…".into(), UpdateAction::Busy),
+        UpdateState::UpToDate => ("Es la última versión.".into(), UpdateAction::Check),
+        UpdateState::Available(v) => (
+            format!("La versión {v} está disponible."),
+            UpdateAction::Install,
+        ),
+        UpdateState::Downloading(v) => (format!("Descargando la versión {v}…"), UpdateAction::Busy),
+        UpdateState::Ready(v) => (
+            format!("La versión {v} está lista. Se instalará cuando el agente no esté en uso."),
+            UpdateAction::Install,
+        ),
+        UpdateState::Restarting(v) => (
+            format!("Versión {v} instalada. Reiniciando…"),
+            UpdateAction::Busy,
+        ),
+        UpdateState::Manual(v) => (
+            format!("La versión {v} está disponible, pero este equipo no puede instalarla solo. Vuelve a ejecutar el instalador."),
+            UpdateAction::Check,
+        ),
+        UpdateState::Failed(message) => (message.clone(), UpdateAction::Check),
+    }
+}
+
 /// The origins typed in the panel, separated by commas or spaces.
 fn parse_origins(text: &str) -> Vec<String> {
     text.split(|c: char| c == ',' || c.is_whitespace())

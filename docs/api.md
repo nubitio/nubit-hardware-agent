@@ -152,6 +152,7 @@ the device serial number.
     "port": 8765,
     "tray_icon": "auto",
     "panel_theme": "auto",
+    "auto_update": "auto",
     "allowed_origins": [],
     "usb_vendor_id": null,
     "usb_product_id": null,
@@ -185,7 +186,7 @@ parameters, and the next print job uses the new printer settings.
 ```
 
 All top-level keys are optional: `port`, `tray_icon`, `printer`, `scale`.
-`allowed_origins` cannot be changed here.
+`allowed_origins` and `auto_update` cannot be changed here.
 
 The result is checked like the panel does (port range, known protocol, a serial port when
 the scale is enabled…). A value that fails gets `400` with the reason in `error`, and

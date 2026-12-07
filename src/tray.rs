@@ -42,6 +42,8 @@ pub(crate) enum AgentCommand {
     ConfigChanged,
     /// Close this process.
     Quit,
+    /// Start the agent again (a new version was installed).
+    Restart,
 }
 
 /// Exit code that asks the service manager (systemd, launchd) to start the agent again.
@@ -375,12 +377,9 @@ impl TrayApp {
                 args.push("--panel");
             }
 
-            match std::env::current_exe() {
-                Ok(exe) => match Command::new(exe).args(args).spawn() {
-                    Ok(_) => info!("Spawned new agent process for restart"),
-                    Err(err) => warn!("Failed to spawn agent restart: {err}"),
-                },
-                Err(err) => warn!("Failed to resolve agent executable for restart: {err}"),
+            match Command::new(paths::exe_path()).args(args).spawn() {
+                Ok(_) => info!("Spawned new agent process for restart"),
+                Err(err) => warn!("Failed to spawn agent restart: {err}"),
             }
         }
 
@@ -520,6 +519,7 @@ impl ApplicationHandler<UserEvent> for TrayApp {
                 }
                 event_loop.exit();
             }
+            UserEvent::Command(AgentCommand::Restart) => self.restart_agent(event_loop),
             UserEvent::PanelRepaint(when) => {
                 if let Some(panel) = &mut self.panel {
                     panel.schedule(when);

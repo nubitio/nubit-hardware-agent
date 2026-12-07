@@ -32,6 +32,7 @@ defaults; the reason is in the log.
 | `port` | `8765` | HTTP port on `127.0.0.1`. Needs a restart |
 | `tray_icon` | `"auto"` | `auto`, `color`, `dark` or `light`. Needs a restart |
 | `panel_theme` | `"auto"` | Panel colors: `auto` (follow the system), `dark` or `light`. Set by the theme button in the panel |
+| `auto_update` | `"auto"` | New versions: `auto` installs them when the agent is not in use, `notify` only shows them in the panel, `off` never looks. See [Updates](#updates). Set in the panel or the file, never through `PUT /config` |
 | `allowed_origins` | `[]` | Web origins that may call the API, e.g. `["https://app.example.com"]`. Empty allows any site. Set in the panel (Agente → Seguridad) or in the file, never through `PUT /config` |
 
 An origin is scheme, host and port exactly as the browser shows them, without a path:
@@ -67,6 +68,25 @@ Epson, Star Micronics, Bixolon, Citizen, Custom/Sewoo, Rongta and Xprinter.
 | `stable_reads` | `3` | Equal readings in a row before `stable` is `true` |
 | `stable_window_ms` | `200` | Minimum time the weight must hold before equal readings count |
 | `max_age_ms` | `3000` | A reading older than this is no longer reported. `0` keeps the last one forever, for scales that only transmit when a key is pressed |
+
+## Updates
+
+The agent looks for a new version 15 seconds after it starts and every 6 hours.
+
+- It downloads `update.json` from the latest GitHub release and checks its signature
+  against a key built into the agent. A release that is not signed by Nubit Labs, or a
+  download that was altered, is refused. Pre-releases are never installed.
+- With `auto_update = "auto"` it downloads the new binary, checks its hash, runs it once
+  with `--version`, and installs it when there has been no print or weight request for
+  10 minutes (or none since the agent started). The agent restarts, which takes a few
+  seconds; the configuration is kept.
+- With `"notify"` nothing is downloaded: the panel (Agente → Actualizaciones) shows the
+  new version and an **Instalar ahora** button. `"off"` makes no network requests.
+- The agent must be able to write to the folder it runs from. That is the case on
+  Windows. On Linux and macOS a copy installed in `/usr/local/bin` with `sudo` cannot
+  replace itself: the panel says so, and the update is done by running the installer again.
+
+Self-update exists since 0.6.1; earlier versions are updated with the installer.
 
 ## Example
 

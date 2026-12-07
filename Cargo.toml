@@ -1,6 +1,6 @@
 [package]
 name = "nubit-hardware-agent"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2021"
 description = "Local hardware agent for web apps — thermal printers and RS-232 scales over a localhost HTTP API"
 license = "MIT"
@@ -23,6 +23,9 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "chrono"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 thiserror = "1"
+ureq = "3.6.0"
+ed25519-dalek = "3.0.0"
+sha2 = "0.11.3"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 tracing-appender = "0.2"
@@ -38,8 +41,3 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Devices_Communication", "Win32_Foundation"] }
 
-[profile.release]
-opt-level = "z"
-lto = true
-codegen-units = 1
-strip = true
