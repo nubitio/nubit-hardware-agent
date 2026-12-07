@@ -143,36 +143,27 @@ fn print_with_system_backend(
     Ok(())
 }
 
+/// The script is a constant: the printer name and the job reach it through environment
+/// variables and a file, never as script text. Printer names come from `PUT /config`, and
+/// PowerShell has more quote characters than `'`.
 #[cfg(target_os = "windows")]
-fn print_with_system_backend(
-    data: &[u8],
-    printer_name: Option<&str>,
-) -> Result<(), SystemPrinterError> {
-    let printer_expr = match printer_name {
-        Some(name) => format!("'{}'", name.replace('\'', "''")),
-        None => "(Get-CimInstance Win32_Printer | Where-Object Default | Select-Object -First 1 -ExpandProperty Name)".to_string(),
-    };
-
-    let bytes = data
-        .iter()
-        .map(|byte| byte.to_string())
-        .collect::<Vec<_>>()
-        .join(",");
-
-    let script = format!(
-        r#"
-$printerName = {printer_expr}
-if ([string]::IsNullOrWhiteSpace($printerName)) {{ throw 'No default printer configured' }}
+const RAW_PRINT_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+$printerName = $env:NHA_PRINTER
+if ([string]::IsNullOrWhiteSpace($printerName)) {
+  $printerName = (Get-CimInstance Win32_Printer | Where-Object Default | Select-Object -First 1 -ExpandProperty Name)
+}
+if ([string]::IsNullOrWhiteSpace($printerName)) { throw 'No default printer configured' }
 $code = @"
 using System;
 using System.Runtime.InteropServices;
-public static class RawPrinterHelper {{
+public static class RawPrinterHelper {
   [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
-  public class DOCINFO {{
+  public class DOCINFO {
     [MarshalAs(UnmanagedType.LPWStr)] public string pDocName;
     [MarshalAs(UnmanagedType.LPWStr)] public string pOutputFile;
     [MarshalAs(UnmanagedType.LPWStr)] public string pDataType;
-  }}
+  }
   [DllImport("winspool.drv", EntryPoint="OpenPrinterW", SetLastError=true, CharSet=CharSet.Unicode)]
   public static extern bool OpenPrinter(string pPrinterName, out IntPtr hPrinter, IntPtr pDefault);
   [DllImport("winspool.drv", SetLastError=true, CharSet=CharSet.Unicode)]
@@ -187,35 +178,61 @@ public static class RawPrinterHelper {{
   public static extern bool EndPagePrinter(IntPtr hPrinter);
   [DllImport("winspool.drv", SetLastError=true)]
   public static extern bool WritePrinter(IntPtr hPrinter, byte[] pBytes, int dwCount, out int dwWritten);
-}}
+}
 "@
 Add-Type -TypeDefinition $code
-$bytes = [byte[]]@({bytes})
+$bytes = [System.IO.File]::ReadAllBytes($env:NHA_JOB_FILE)
 $doc = New-Object RawPrinterHelper+DOCINFO
 $doc.pDocName = 'nubit-hardware-agent'
 $doc.pDataType = 'RAW'
 $handle = [IntPtr]::Zero
-if (-not [RawPrinterHelper]::OpenPrinter($printerName, [ref]$handle, [IntPtr]::Zero)) {{ throw 'OpenPrinter failed' }}
-try {{
-  if (-not [RawPrinterHelper]::StartDocPrinter($handle, 1, $doc)) {{ throw 'StartDocPrinter failed' }}
-  try {{
-    if (-not [RawPrinterHelper]::StartPagePrinter($handle)) {{ throw 'StartPagePrinter failed' }}
-    try {{
+if (-not [RawPrinterHelper]::OpenPrinter($printerName, [ref]$handle, [IntPtr]::Zero)) { throw 'OpenPrinter failed' }
+try {
+  if (-not [RawPrinterHelper]::StartDocPrinter($handle, 1, $doc)) { throw 'StartDocPrinter failed' }
+  try {
+    if (-not [RawPrinterHelper]::StartPagePrinter($handle)) { throw 'StartPagePrinter failed' }
+    try {
       $written = 0
-      if (-not [RawPrinterHelper]::WritePrinter($handle, $bytes, $bytes.Length, [ref]$written)) {{ throw 'WritePrinter failed' }}
-      if ($written -ne $bytes.Length) {{ throw "Partial write: $written / $($bytes.Length)" }}
-    }} finally {{ [void][RawPrinterHelper]::EndPagePrinter($handle) }}
-  }} finally {{ [void][RawPrinterHelper]::EndDocPrinter($handle) }}
-}} finally {{ [void][RawPrinterHelper]::ClosePrinter($handle) }}
-"#,
-        printer_expr = printer_expr,
-        bytes = bytes,
-    );
+      if (-not [RawPrinterHelper]::WritePrinter($handle, $bytes, $bytes.Length, [ref]$written)) { throw 'WritePrinter failed' }
+      if ($written -ne $bytes.Length) { throw "Partial write: $written / $($bytes.Length)" }
+    } finally { [void][RawPrinterHelper]::EndPagePrinter($handle) }
+  } finally { [void][RawPrinterHelper]::EndDocPrinter($handle) }
+} finally { [void][RawPrinterHelper]::ClosePrinter($handle) }
+"#;
+
+#[cfg(target_os = "windows")]
+fn print_with_system_backend(
+    data: &[u8],
+    printer_name: Option<&str>,
+) -> Result<(), SystemPrinterError> {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static JOB_COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    // The job goes through a file: a command line holds 32 767 characters at most.
+    let job_file = std::env::temp_dir().join(format!(
+        "nubit-hardware-agent-{}-{}.job",
+        std::process::id(),
+        JOB_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&job_file)?
+        .write_all(data)?;
 
     let output = Command::new("powershell")
-        .args(["-NoProfile", "-Command", &script])
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            RAW_PRINT_SCRIPT,
+        ])
+        .env("NHA_PRINTER", printer_name.unwrap_or(""))
+        .env("NHA_JOB_FILE", &job_file)
         .creation_flags(0x08000000) // CREATE_NO_WINDOW
-        .output()?;
+        .output();
+    let _ = std::fs::remove_file(&job_file);
+    let output = output?;
 
     if !output.status.success() {
         return Err(SystemPrinterError::CommandFailed(

@@ -24,7 +24,7 @@ specific one when the generic parser reads the wrong number.
 
 | ID | Hardware | What it expects |
 |----|----------|-----------------|
-| `generic` | Anything line-based | The first decimal number in each line, with an optional unit |
+| `generic` | Anything line-based | The number followed by a unit (`kg`, `g`, `lb`, `oz`); without a unit, the first number with decimals, read as kg |
 | `excell` | Excell | Continuous ASCII stream |
 | `cas` | CAS CI / LP / ER | `WGT:` and `WT` prefixed lines |
 | `toledo` | Mettler Toledo Prix, PS, Tiger | Line with weight and unit |

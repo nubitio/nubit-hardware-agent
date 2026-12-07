@@ -1,9 +1,77 @@
-//! Reading the agent's own log file for the panel.
+//! Writing the agent's own log file, and reading it for the panel.
 
 use std::{
-    io::{Read, Seek, SeekFrom},
-    path::Path,
+    fs::File,
+    io::{Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
 };
+
+/// The log file is renamed to `<name>.1` (replacing the previous one) once it reaches this
+/// size, so the agent never holds more than twice this on disk.
+pub const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+
+/// Appends to a file and rotates it by size. The file name never changes, so the panel
+/// and the people looking for `agent.log` always find the current one.
+pub struct RotatingLog {
+    path: PathBuf,
+    max_bytes: u64,
+    file: Option<File>,
+    written: u64,
+}
+
+impl RotatingLog {
+    pub fn new(path: PathBuf, max_bytes: u64) -> Self {
+        Self {
+            path,
+            max_bytes,
+            file: None,
+            written: 0,
+        }
+    }
+
+    fn open(&mut self) -> std::io::Result<&mut File> {
+        if self.file.is_none() {
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.path)?;
+            self.written = file.metadata()?.len();
+            self.file = Some(file);
+        }
+        Ok(self.file.as_mut().expect("log file was just opened"))
+    }
+
+    fn rotate(&mut self) {
+        self.file = None;
+        let mut old = self.path.clone().into_os_string();
+        old.push(".1");
+        // If the rename fails the file is truncated instead: growing without limit is worse
+        // than losing old lines.
+        if std::fs::rename(&self.path, &old).is_err() {
+            let _ = File::create(&self.path);
+        }
+    }
+}
+
+impl Write for RotatingLog {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.open()?;
+        if self.written > 0 && self.written + buf.len() as u64 > self.max_bytes {
+            self.rotate();
+        }
+        let file = self.open()?;
+        file.write_all(buf)?;
+        self.written += buf.len() as u64;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match &mut self.file {
+            Some(file) => file.flush(),
+            None => Ok(()),
+        }
+    }
+}
 
 /// The first read returns at most this much of the end of the file.
 const TAIL_BYTES: u64 = 256 * 1024;
@@ -96,6 +164,32 @@ mod tests {
         let after = read_log(&path, Some(999)).unwrap();
         assert!(after.reset);
         assert_eq!(after.lines, ["new"]);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn log_rotates_by_size_and_keeps_one_old_file() {
+        let dir = std::env::temp_dir().join(format!("nha-rotate-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("agent.log");
+        std::fs::write(&path, "existing\n").unwrap();
+
+        let mut log = RotatingLog::new(path.clone(), 20);
+        log.write_all(b"first\n").unwrap(); // 15 bytes, fits
+        log.write_all(b"second line\n").unwrap(); // would pass 20: rotates first
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second line\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("agent.log.1")).unwrap(),
+            "existing\nfirst\n"
+        );
+
+        log.write_all(b"third line!\n").unwrap(); // rotates again, replacing .1
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "third line!\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("agent.log.1")).unwrap(),
+            "second line\n"
+        );
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

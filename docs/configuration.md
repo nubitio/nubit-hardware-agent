@@ -20,6 +20,8 @@ The first one that exists wins:
 3. The same paths under the older names `efact-hardware-agent` and `efact-printer-agent`
 
 With no file, the agent runs on defaults and creates (2) the first time something is saved.
+A file that cannot be parsed is copied to `config.toml.invalid` and the agent runs on
+defaults; the reason is in the log.
 
 ## Fields
 
@@ -30,6 +32,11 @@ With no file, the agent runs on defaults and creates (2) the first time somethin
 | `port` | `8765` | HTTP port on `127.0.0.1`. Needs a restart |
 | `tray_icon` | `"auto"` | `auto`, `color`, `dark` or `light`. Needs a restart |
 | `panel_theme` | `"auto"` | Panel colors: `auto` (follow the system), `dark` or `light`. Set by the theme button in the panel |
+| `allowed_origins` | `[]` | Web origins that may call the API, e.g. `["https://app.example.com"]`. Empty allows any site. Edited in the file only, not through `PUT /config` |
+
+An origin is scheme, host and port exactly as the browser shows them, without a path:
+`https://app.example.com`, `http://localhost:5173`. Requests without an `Origin` header
+(`curl`, native programs on the machine) are not affected.
 
 ### Printer (top level of the file)
 
@@ -58,6 +65,7 @@ Epson, Star Micronics, Bixolon, Citizen, Custom/Sewoo, Rongta and Xprinter.
 | `stop_bits` | `1` | 1 or 2 |
 | `stable_reads` | `3` | Equal readings in a row before `stable` is `true` |
 | `stable_window_ms` | `200` | Minimum time the weight must hold before equal readings count |
+| `max_age_ms` | `3000` | A reading older than this is no longer reported. `0` keeps the last one forever, for scales that only transmit when a key is pressed |
 
 ## Example
 
@@ -75,7 +83,8 @@ baud_rate = 9600
 
 ## Logs
 
-One file, `agent.log`:
+One file, `agent.log`. At 5 MB it is renamed to `agent.log.1` (replacing the previous
+one) and a new file is started:
 
 | OS | Folder |
 |----|--------|

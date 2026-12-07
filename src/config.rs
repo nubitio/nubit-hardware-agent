@@ -17,6 +17,12 @@ pub struct AgentConfig {
     #[serde(default = "default_panel_theme")]
     pub panel_theme: String,
 
+    /// Web origins allowed to call the API, e.g. "https://app.example.com".
+    /// Empty: any page in a browser on this machine can call it.
+    /// Only changed from the panel or the file, never through the API.
+    #[serde(default)]
+    pub allowed_origins: Vec<String>,
+
     /// Printer settings. Top-level keys remain supported for legacy configs.
     #[serde(default, flatten)]
     pub printer: PrinterConfig,
@@ -81,6 +87,11 @@ pub struct ScaleConfig {
     /// Minimum milliseconds between identical readings for stability.
     #[serde(default = "default_stable_window_ms")]
     pub stable_window_ms: u64,
+
+    /// A reading older than this is no longer reported. 0 keeps the last one forever
+    /// (for scales that only transmit when a key is pressed).
+    #[serde(default = "default_max_age_ms")]
+    pub max_age_ms: u64,
 }
 
 fn default_port() -> u16 {
@@ -131,6 +142,10 @@ fn default_stable_window_ms() -> u64 {
     200
 }
 
+fn default_max_age_ms() -> u64 {
+    3000
+}
+
 impl Default for PrinterConfig {
     fn default() -> Self {
         Self {
@@ -156,6 +171,7 @@ impl Default for ScaleConfig {
             stop_bits: default_stop_bits(),
             stable_reads: default_stable_reads(),
             stable_window_ms: default_stable_window_ms(),
+            max_age_ms: default_max_age_ms(),
         }
     }
 }
@@ -166,6 +182,7 @@ impl Default for AgentConfig {
             port: default_port(),
             tray_icon: default_tray_icon(),
             panel_theme: default_panel_theme(),
+            allowed_origins: Vec::new(),
             printer: PrinterConfig::default(),
             scale: ScaleConfig::default(),
         }
@@ -213,7 +230,32 @@ impl AgentConfig {
             return Err("Tema del panel: usa auto, dark o light.".into());
         }
 
+        let mut origins = Vec::new();
+        for origin in &self.allowed_origins {
+            let origin = origin.trim().trim_end_matches('/').to_ascii_lowercase();
+            if origin.is_empty() {
+                continue;
+            }
+            let host = origin
+                .strip_prefix("https://")
+                .or_else(|| origin.strip_prefix("http://"));
+            if !host.is_some_and(|h| !h.is_empty() && !h.contains(['/', ' ', '*'])) {
+                return Err(format!(
+                    "Origen permitido no válido: {origin}. Usa la forma https://app.ejemplo.com."
+                ));
+            }
+            if !origins.contains(&origin) {
+                origins.push(origin);
+            }
+        }
+        self.allowed_origins = origins;
+
         clean(&mut self.printer.system_printer_name);
+        if let Some(name) = &self.printer.system_printer_name {
+            if name.len() > 255 || name.chars().any(char::is_control) {
+                return Err("El nombre de la impresora no es válido.".into());
+            }
+        }
         hex_id("Vendor ID", &mut self.printer.usb_vendor_id)?;
         hex_id("Product ID", &mut self.printer.usb_product_id)?;
         if self.printer.usb_product_id.is_some() && self.printer.usb_vendor_id.is_none() {
@@ -275,6 +317,36 @@ mod tests {
         let mut bad = AgentConfig::default();
         bad.scale.protocol = "nope".into();
         assert!(bad.normalized().is_err());
+
+        let mut bad = AgentConfig::default();
+        bad.printer.system_printer_name = Some("POS\n80".into());
+        assert!(bad.normalized().is_err());
+    }
+
+    #[test]
+    fn normalized_checks_allowed_origins() {
+        let mut config = AgentConfig::default();
+        config.allowed_origins = vec![" https://App.Example.com/ ".into(), "".into()];
+        let config = config.normalized().unwrap();
+        assert_eq!(config.allowed_origins, ["https://app.example.com"]);
+
+        for bad in [
+            "app.example.com",
+            "https://*.example.com",
+            "https://a.com/x",
+        ] {
+            let mut config = AgentConfig::default();
+            config.allowed_origins = vec![bad.into()];
+            assert!(config.normalized().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn allowed_origins_survive_a_toml_round_trip() {
+        let mut config = AgentConfig::default();
+        config.allowed_origins = vec!["https://app.example.com".into()];
+        let text = toml::to_string_pretty(&config).unwrap();
+        assert_eq!(toml::from_str::<AgentConfig>(&text).unwrap(), config);
     }
 
     #[test]

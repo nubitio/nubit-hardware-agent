@@ -370,12 +370,15 @@ impl PanelApp {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
                 let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
-                ui.painter().circle_filled(dot.center(), 4.0, th.ok);
-                ui.label(
-                    RichText::new(format!("Activo en 127.0.0.1:{}", self.state.listening_port))
-                        .color(th.text_2)
-                        .size(12.0),
-                );
+                let (color, text) = match self.state.server_error.get() {
+                    Some(error) => (th.danger, format!("API detenida: {error}")),
+                    None => (
+                        th.ok,
+                        format!("Activo en 127.0.0.1:{}", self.state.listening_port),
+                    ),
+                };
+                ui.painter().circle_filled(dot.center(), 4.0, color);
+                ui.label(RichText::new(text).color(th.text_2).size(12.0));
             });
             ui.add_space(4.0);
             let (line, _) =

@@ -145,16 +145,23 @@ impl ScaleManager {
     }
 
     pub fn weight(&self) -> Result<WeightReading, ScaleError> {
-        if !self.config_store.get().scale.enabled {
+        let config = self.config_store.get().scale;
+        if !config.enabled {
             return Err(ScaleError::Disabled);
         }
 
         let reading = self.reading.read().expect("scale reading lock").clone();
-        if reading.updated_at_ms == 0 {
+        if reading.updated_at_ms == 0 || is_stale(&reading, config.max_age_ms, unix_ms()) {
             return Err(ScaleError::NoReading);
         }
         Ok(reading)
     }
+}
+
+/// A scale that is switched off, unplugged or showing an error stops sending weight; what
+/// it sent before must not be handed out as the current weight.
+fn is_stale(reading: &WeightReading, max_age_ms: u64, now_ms: u64) -> bool {
+    max_age_ms > 0 && now_ms.saturating_sub(reading.updated_at_ms) > max_age_ms
 }
 
 fn run_supervisor(
@@ -163,6 +170,10 @@ fn run_supervisor(
     status: Arc<RwLock<ScaleStatus>>,
     cmd_rx: Receiver<ScaleCommand>,
 ) {
+    // The reconnect loop runs for as long as the scale is unplugged; the same failure is
+    // logged once, not on every attempt.
+    let mut last_logged_error: Option<String> = None;
+
     loop {
         let config = config_store.get().scale;
         sync_status_from_config(&status, &config);
@@ -194,25 +205,29 @@ fn run_supervisor(
         let reader_status = Arc::clone(&status);
 
         let reader_handle = thread::spawn(move || {
-            if let Err(err) = run_reader(
+            let mut connected = false;
+            let result = run_reader(
                 &reader_config,
                 protocol,
                 &reader_port,
                 &reader_reading,
                 &reader_status,
                 &stop_rx,
-            ) {
+                &mut connected,
+            );
+            result.map_err(|err| {
                 let message = format!("Scale reader error on {reader_port}: {err}");
-                tracing::error!("{message}");
                 set_error(&reader_status, &message);
-            }
+                (message, connected)
+            })
         });
 
+        let mut reloaded = false;
         loop {
             match cmd_rx.recv_timeout(Duration::from_millis(250)) {
                 Ok(ScaleCommand::Reload) => {
                     let _ = stop_tx.send(());
-                    let _ = reader_handle.join();
+                    reloaded = true;
                     break;
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -226,6 +241,26 @@ fn run_supervisor(
                     }
                 }
             }
+        }
+
+        let outcome = reader_handle.join();
+        // Whatever the scale sent before is not its weight any more.
+        reset_reading(&reading, &config);
+        if reloaded {
+            last_logged_error = None;
+        }
+        match outcome {
+            Ok(Ok(())) => {}
+            Ok(Err((message, was_connected))) => {
+                if was_connected || last_logged_error.as_deref() != Some(message.as_str()) {
+                    tracing::error!("{message}");
+                    if !was_connected {
+                        tracing::info!("Retrying the scale port until it is available");
+                    }
+                }
+                last_logged_error = Some(message);
+            }
+            Err(_) => tracing::error!("Scale reader thread panicked"),
         }
 
         thread::sleep(Duration::from_millis(300));
@@ -274,8 +309,10 @@ fn run_reader(
     reading: &Arc<RwLock<WeightReading>>,
     status: &Arc<RwLock<ScaleStatus>>,
     stop_rx: &Receiver<()>,
+    connected: &mut bool,
 ) -> Result<(), ScaleError> {
     let mut port = open_port(config, port_name)?;
+    *connected = true;
     tracing::info!(
         "Scale connected on {} using protocol {}",
         port_name,
@@ -382,7 +419,7 @@ fn open_port(config: &ScaleConfig, port_name: &str) -> Result<Box<dyn Read + Sen
                 return Ok(port);
             }
             Err(err) => {
-                tracing::warn!("Scale port {port_name} open attempt {attempt}/5 failed: {err}");
+                tracing::debug!("Scale port {port_name} open attempt {attempt}/5 failed: {err}");
                 last_error = Some(err);
                 thread::sleep(Duration::from_millis(300));
             }
@@ -426,7 +463,7 @@ fn open_port_once(
         Err(err) => {
             #[cfg(target_os = "windows")]
             {
-                tracing::warn!(
+                tracing::debug!(
                     "Opening scale port {port_name} with full serial settings failed: {err}. Retrying with minimal settings."
                 );
                 match serialport::new(port_name, config.baud_rate)
@@ -435,7 +472,7 @@ fn open_port_once(
                 {
                     Ok(port) => port,
                     Err(minimal_err) => {
-                        tracing::warn!(
+                        tracing::debug!(
                             "Opening scale port {port_name} with minimal serial settings failed: {minimal_err}. Retrying with raw Win32 reads."
                         );
                         return open_raw_windows_port(port_name);
@@ -623,5 +660,34 @@ impl Drop for RawWindowsSerialPort {
         unsafe {
             windows_sys::Win32::Foundation::CloseHandle(self.handle);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reading_at(updated_at_ms: u64) -> WeightReading {
+        WeightReading {
+            kg: 1.0,
+            value: 1.0,
+            unit: WeightUnit::Kg,
+            stable: true,
+            connected: true,
+            protocol: "generic".into(),
+            port: None,
+            raw: None,
+            updated_at_ms,
+        }
+    }
+
+    #[test]
+    fn old_readings_expire_unless_disabled() {
+        let reading = reading_at(10_000);
+        assert!(!is_stale(&reading, 3000, 12_000));
+        assert!(is_stale(&reading, 3000, 13_001));
+        assert!(!is_stale(&reading, 0, 999_999));
+        // A clock set back must not expire a fresh reading.
+        assert!(!is_stale(&reading, 3000, 5_000));
     }
 }

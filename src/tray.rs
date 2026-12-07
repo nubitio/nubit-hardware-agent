@@ -40,6 +40,19 @@ enum UserEvent {
 pub(crate) enum AgentCommand {
     /// The stored configuration changed; refresh the tray status and icon.
     ConfigChanged,
+    /// Close this process.
+    Quit,
+}
+
+/// Exit code that asks the service manager (systemd, launchd) to start the agent again.
+const RESTART_EXIT_CODE: i32 = 75;
+/// Set by the service definitions the installer writes. Under a service manager a restart
+/// is an exit with `RESTART_EXIT_CODE`: a copy started from here would be killed along
+/// with this process, or would run next to the one the manager starts.
+const SUPERVISED_ENV: &str = "NUBIT_HARDWARE_AGENT_SUPERVISED";
+
+fn is_supervised() -> bool {
+    std::env::var_os(SUPERVISED_ENV).is_some_and(|v| !v.is_empty())
 }
 
 /// Lets the HTTP server reach the tray event loop, which only exists once the tray runs.
@@ -57,7 +70,8 @@ impl TrayHandle {
     }
 }
 
-pub(crate) fn run(state: AppState, open_panel: Option<Section>) {
+/// Runs the agent until it is closed and returns the process exit code.
+pub(crate) fn run(state: AppState, open_panel: Option<Section>) -> i32 {
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
     let tray_state = state.clone();
 
@@ -72,24 +86,60 @@ pub(crate) fn run(state: AppState, open_panel: Option<Section>) {
                 let _ = shutdown_rx.await;
             };
 
-            if let Err(err) = run_server(state, shutdown).await {
-                error!("Failed to run hardware agent server: {err}");
+            if let Err(err) = run_server(state.clone(), shutdown).await {
+                server_failed(&state, err).await;
             }
         });
     });
 
-    if let Err(err) = run_tray_app(tray_state, shutdown_tx, open_panel) {
-        error!("Tray application failed: {err}");
-    }
+    let exit_code = match run_tray_app(tray_state, shutdown_tx, open_panel) {
+        Ok(code) => code,
+        Err(err) => {
+            // Not zero, so a service manager tries again (e.g. started before the desktop).
+            error!("Tray application failed: {err}");
+            1
+        }
+    };
 
     let _ = server_thread.join();
+    exit_code
+}
+
+/// The HTTP server could not start. A second copy of the agent closes itself; any other
+/// cause stays visible in the tray and the panel instead of only in the log.
+async fn server_failed(state: &AppState, err: std::io::Error) {
+    let port = state.listening_port;
+    let duplicate =
+        err.kind() == std::io::ErrorKind::AddrInUse && crate::another_agent_on(port).await;
+
+    let command = if duplicate {
+        error!("Another nubit-hardware-agent already runs on port {port}; closing this one");
+        AgentCommand::Quit
+    } else {
+        error!("Failed to run hardware agent server on port {port}: {err}");
+        let message = if err.kind() == std::io::ErrorKind::AddrInUse {
+            format!("El puerto {port} está ocupado por otro programa")
+        } else {
+            format!("No se pudo abrir el puerto {port}: {err}")
+        };
+        let _ = state.server_error.set(message);
+        AgentCommand::ConfigChanged
+    };
+
+    // The tray event loop may still be starting.
+    for _ in 0..50 {
+        if state.tray.send(command) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
 }
 
 fn run_tray_app(
     state: AppState,
     shutdown_tx: oneshot::Sender<()>,
     open_panel: Option<Section>,
-) -> Result<(), String> {
+) -> Result<i32, String> {
     let event_loop = build_event_loop()?;
     let _ = state.tray.proxy.set(event_loop.create_proxy());
 
@@ -100,7 +150,10 @@ fn run_tray_app(
 
     let mut app = TrayApp::new(state, shutdown_tx, event_loop.create_proxy());
     app.open_panel_on_start = open_panel;
-    event_loop.run_app(&mut app).map_err(|err| err.to_string())
+    event_loop
+        .run_app(&mut app)
+        .map_err(|err| err.to_string())?;
+    Ok(app.exit_code)
 }
 
 fn build_event_loop() -> Result<EventLoop<UserEvent>, String> {
@@ -131,6 +184,7 @@ struct TrayApp {
     state: AppState,
     event_proxy: EventLoopProxy<UserEvent>,
     open_panel_on_start: Option<Section>,
+    exit_code: i32,
     panel: Option<Panel>,
     tray_icon: Option<tray_icon::TrayIcon>,
     status_item: Option<MenuItem>,
@@ -162,6 +216,7 @@ impl TrayApp {
             state,
             event_proxy,
             open_panel_on_start: None,
+            exit_code: 0,
             panel: None,
             tray_icon: None,
             status_item: None,
@@ -176,7 +231,7 @@ impl TrayApp {
 
     fn build_tray(&mut self) -> Result<(), String> {
         let menu = Menu::new();
-        let status_text = status_label(&self.config, self.listening_port);
+        let status_text = self.status_text();
         let status_item = MenuItem::new(status_text, false, None);
         let open_panel_item = MenuItem::new("Abrir panel", true, None);
         let reload_config_item = MenuItem::new("Recargar configuración", true, None);
@@ -205,10 +260,7 @@ impl TrayApp {
             .map_err(|err| err.to_string())?;
         menu.append(&quit_item).map_err(|err| err.to_string())?;
 
-        let tooltip = format!(
-            "{APP_DISPLAY_NAME}\n{}",
-            status_label(&self.config, self.listening_port)
-        );
+        let tooltip = format!("{APP_DISPLAY_NAME}\n{}", self.status_text());
         let tray_icon = TrayIconBuilder::new()
             .with_tooltip(tooltip)
             .with_menu(Box::new(menu))
@@ -229,8 +281,16 @@ impl TrayApp {
         Ok(())
     }
 
+    fn status_text(&self) -> String {
+        status_label(
+            &self.config,
+            self.listening_port,
+            self.state.server_error.get().map(String::as_str),
+        )
+    }
+
     fn refresh_tray_status(&mut self) {
-        let status_text = status_label(&self.config, self.listening_port);
+        let status_text = self.status_text();
         if let Some(item) = &self.status_item {
             item.set_text(&status_text);
         }
@@ -306,17 +366,22 @@ impl TrayApp {
     }
 
     fn restart_agent(&mut self, event_loop: &ActiveEventLoop) {
-        let mut args: Vec<&str> = Vec::new();
-        if self.panel.is_some() {
-            args.push("--panel");
-        }
+        if is_supervised() {
+            info!("Exiting so the service manager restarts the agent");
+            self.exit_code = RESTART_EXIT_CODE;
+        } else {
+            let mut args: Vec<&str> = Vec::new();
+            if self.panel.is_some() {
+                args.push("--panel");
+            }
 
-        match std::env::current_exe() {
-            Ok(exe) => match Command::new(exe).args(args).spawn() {
-                Ok(_) => info!("Spawned new agent process for restart"),
-                Err(err) => warn!("Failed to spawn agent restart: {err}"),
-            },
-            Err(err) => warn!("Failed to resolve agent executable for restart: {err}"),
+            match std::env::current_exe() {
+                Ok(exe) => match Command::new(exe).args(args).spawn() {
+                    Ok(_) => info!("Spawned new agent process for restart"),
+                    Err(err) => warn!("Failed to spawn agent restart: {err}"),
+                },
+                Err(err) => warn!("Failed to resolve agent executable for restart: {err}"),
+            }
         }
 
         if let Some(shutdown_tx) = self.shutdown_tx.take() {
@@ -425,6 +490,7 @@ impl ApplicationHandler<UserEvent> for TrayApp {
         if self.tray_icon.is_none() {
             if let Err(err) = self.build_tray() {
                 error!("Failed to create tray icon: {err}");
+                self.exit_code = 1;
                 if let Some(shutdown_tx) = self.shutdown_tx.take() {
                     let _ = shutdown_tx.send(());
                 }
@@ -448,6 +514,12 @@ impl ApplicationHandler<UserEvent> for TrayApp {
                     panel.config_changed();
                 }
             }
+            UserEvent::Command(AgentCommand::Quit) => {
+                if let Some(shutdown_tx) = self.shutdown_tx.take() {
+                    let _ = shutdown_tx.send(());
+                }
+                event_loop.exit();
+            }
             UserEvent::PanelRepaint(when) => {
                 if let Some(panel) = &mut self.panel {
                     panel.schedule(when);
@@ -463,7 +535,7 @@ impl ApplicationHandler<UserEvent> for TrayApp {
     }
 }
 
-fn status_label(config: &AgentConfig, listening_port: u16) -> String {
+fn status_label(config: &AgentConfig, listening_port: u16, server_error: Option<&str>) -> String {
     let printer = if let Some(name) = &config.printer.system_printer_name {
         format!("Impresora: {name}")
     } else if config.printer.prefer_system_backend {
@@ -479,7 +551,9 @@ fn status_label(config: &AgentConfig, listening_port: u16) -> String {
         "Balanza: desactivada".to_string()
     };
 
-    let port = if config.port == listening_port {
+    let port = if let Some(error) = server_error {
+        format!("API detenida: {error}")
+    } else if config.port == listening_port {
         format!("Puerto: {listening_port}")
     } else {
         format!(

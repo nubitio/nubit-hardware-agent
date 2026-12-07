@@ -43,9 +43,12 @@ impl ConfigStore {
                 Ok(contents) => match toml::from_str::<AgentConfig>(&contents) {
                     Ok(agent) => {
                         tracing::info!("Loaded config from {}", path.display());
-                        return Self::from_parts(path, agent);
+                        return Self::from_parts(path, checked(agent));
                     }
-                    Err(err) => tracing::warn!("Failed to parse {}: {err}", path.display()),
+                    Err(err) => {
+                        tracing::error!("Failed to parse {}: {err}", path.display());
+                        keep_invalid_copy(&path);
+                    }
                 },
                 Err(err) => tracing::warn!("Failed to read {}: {err}", path.display()),
             }
@@ -75,7 +78,16 @@ impl ConfigStore {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&path, toml)?;
+        // Write a sibling file and rename it over the old one, so a crash or a full disk
+        // midway never leaves half a config.
+        let mut tmp = path.clone().into_os_string();
+        tmp.push(".tmp");
+        let tmp = PathBuf::from(tmp);
+        std::fs::write(&tmp, toml)?;
+        if let Err(err) = std::fs::rename(&tmp, &path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(err.into());
+        }
         self.inner.write().expect("config lock").agent = agent;
         Ok(path)
     }
@@ -95,7 +107,7 @@ impl ConfigStore {
             }
 
             let contents = std::fs::read_to_string(&path)?;
-            let agent = toml::from_str::<AgentConfig>(&contents)?;
+            let agent = checked(toml::from_str::<AgentConfig>(&contents)?);
             let mut guard = self.inner.write().expect("config lock");
             guard.path = path.clone();
             guard.agent = agent.clone();
@@ -107,6 +119,32 @@ impl ConfigStore {
             std::io::ErrorKind::NotFound,
             "No config.toml found to reload",
         )))
+    }
+}
+
+/// Applies the panel's clean-up to a hand-edited file. A file with a value out of range
+/// is still used as written, with the problem in the log.
+fn checked(agent: AgentConfig) -> AgentConfig {
+    match agent.clone().normalized() {
+        Ok(normalized) => normalized,
+        Err(message) => {
+            tracing::warn!("config.toml has an invalid value: {message}");
+            agent
+        }
+    }
+}
+
+/// The agent falls back to defaults when a file does not parse, and the next save would
+/// replace it. Keep what the person wrote next to it.
+fn keep_invalid_copy(path: &std::path::Path) {
+    let mut copy = path.as_os_str().to_owned();
+    copy.push(".invalid");
+    match std::fs::copy(path, &copy) {
+        Ok(_) => tracing::warn!(
+            "Using default settings. The unreadable file was copied to {}",
+            PathBuf::from(copy).display()
+        ),
+        Err(err) => tracing::warn!("Could not keep a copy of the unreadable config: {err}"),
     }
 }
 

@@ -4,10 +4,13 @@ Base URL: `http://127.0.0.1:8765` (the port is configurable, see [configuration]
 
 - The agent listens on the loopback interface only.
 - Request and response bodies are JSON unless noted. Errors are `{ "error": "message" }`.
-- Every response carries `Access-Control-Allow-Origin: *` and
+- Every response carries `Access-Control-Allow-Origin` and
   `Access-Control-Allow-Private-Network: true`. Preflight (`OPTIONS`) requests get `204`
   and allow `GET, PUT, POST, OPTIONS` with any header.
-- There is no authentication. See [Security](../README.md#security).
+- There is no authentication. With `allowed_origins` empty (the default) any origin is
+  accepted. With a list, a request from another origin gets `403`, and the allowed one is
+  echoed in `Access-Control-Allow-Origin`. See [Security](../README.md#security).
+- A request whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]` gets `403`.
 
 | Method | Path | Purpose |
 |--------|------|---------|
@@ -99,20 +102,22 @@ With a reading:
 | Field | Notes |
 |-------|-------|
 | `kg` | Weight converted to kilograms. Use this one |
-| `value`, `unit` | What the scale sent. `unit` is `kg`, `g`, `lb` or `unknown` (treated as kg) |
+| `value`, `unit` | What the scale sent. `unit` is `kg`, `g`, `lb`, `oz` or `unknown` (treated as kg). The unit is the one written right after the number |
 | `stable` | The same weight (±1 g) arrived `stable_reads` times in a row |
 | `raw` | The last line received, for diagnostics |
 | `updated_at_ms` | Unix time in milliseconds of the last parsed line |
 
-Scale enabled but nothing parsed yet (still connecting, or the frames do not match the
-protocol): `200` with `kg`, `value` and `raw` set to `null`, `stable: false`,
-`updated_at_ms: 0`, plus `last_error` when the port could not be opened.
+Scale enabled but no current weight: `200` with `kg`, `value` and `raw` set to `null`,
+`stable: false`, `updated_at_ms: 0`, plus `last_error` when the port could not be opened.
+This is the answer while the scale is still connecting, when its frames do not match the
+protocol, and when the last frame is older than `max_age_ms` (3 seconds by default): a
+scale that is switched off, unplugged or showing an overload stops being reported.
 
 Scale disabled: `503` with `{ "error": "Scale integration is disabled in config.toml" }`.
 
 The agent reads the serial port continuously in the background; this endpoint only returns
-the latest value, so polling it every 200–500 ms is cheap. Compare `updated_at_ms` with the
-current time if you need to be sure the value is fresh.
+the latest value, so polling it every 200–500 ms is cheap. `updated_at_ms` tells how recent
+the value is within the `max_age_ms` limit.
 
 ## GET /scale/status
 
@@ -146,6 +151,7 @@ current time if you need to be sure the value is fresh.
     "port": 8765,
     "tray_icon": "auto",
     "panel_theme": "auto",
+    "allowed_origins": [],
     "usb_vendor_id": null,
     "usb_product_id": null,
     "usb_endpoint": 1,
@@ -155,7 +161,7 @@ current time if you need to be sure the value is fresh.
     "scale": {
       "enabled": false, "serial_port": null, "protocol": "generic",
       "baud_rate": 9600, "data_bits": 8, "parity": "none", "stop_bits": 1,
-      "stable_reads": 3, "stable_window_ms": 200
+      "stable_reads": 3, "stable_window_ms": 200, "max_age_ms": 3000
     }
   }
 }
@@ -179,6 +185,11 @@ parameters, and the next print job uses the new printer settings.
 ```
 
 All top-level keys are optional: `port`, `tray_icon`, `printer`, `scale`.
+`allowed_origins` cannot be changed here.
+
+The result is checked like the panel does (port range, known protocol, a serial port when
+the scale is enabled…). A value that fails gets `400` with the reason in `error`, and
+nothing is saved.
 
 Two rules to know:
 

@@ -16,8 +16,11 @@ curl http://127.0.0.1:8765/health
   `http://127.0.0.1:8765` in `connect-src`; a permission prompt for local network access
   must be accepted; extensions that block local requests must be off for the site.
 - **`curl` returns something that is not the agent** (an HTML page, a 404). Another
-  program uses port 8765. The log shows "Address already in use". Stop the other program
-  or change `port` in the agent and in the app.
+  program uses port 8765. The tray menu and the panel show "API detenida: El puerto 8765
+  está ocupado por otro programa". Stop the other program or change `port` in the agent
+  and in the app.
+- **The agent closes right after starting.** It is already running: a second copy sees
+  the first one on the port and exits.
 
 ## Nothing prints
 
@@ -40,6 +43,8 @@ See [the raw-frame table](scales.md#diagnose-with-the-raw-frame).
 
 - Edited `config.toml` by hand: tray icon → Recargar configuración.
 - Changed `port` or `tray_icon`: tray icon → Reiniciar agente.
+- Settings went back to defaults after editing by hand: the file had a syntax error. The
+  log says where, and your version is kept next to it as `config.toml.invalid`.
 - The panel shows the path of the file in use (Agente → Archivos). A `config.toml` next
   to the binary takes priority over the one in the user folder.
 

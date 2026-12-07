@@ -148,6 +148,7 @@ pub enum WeightUnit {
     Kg,
     G,
     Lb,
+    Oz,
     Unknown,
 }
 
@@ -157,6 +158,7 @@ impl WeightUnit {
             WeightUnit::Kg | WeightUnit::Unknown => value,
             WeightUnit::G => value / 1000.0,
             WeightUnit::Lb => value * 0.453_592_37,
+            WeightUnit::Oz => value * 0.028_349_523_125,
         }
     }
 }
@@ -170,12 +172,17 @@ fn sanitize_line(raw: &str) -> String {
 }
 
 fn parse_generic(line: &str) -> Option<ParsedWeight> {
-    let lower = line.to_ascii_lowercase();
-    let unit = detect_unit(&lower);
-    let number = extract_decimal(line)?;
+    let numbers = scan_numbers(line);
+    // A line can carry other numbers (status, address, tare). The weight is the one with
+    // a unit after it, else the first with decimals, else the first.
+    let chosen = numbers
+        .iter()
+        .find(|n| n.unit != WeightUnit::Unknown)
+        .or_else(|| numbers.iter().find(|n| n.has_fraction))
+        .or_else(|| numbers.first())?;
     Some(ParsedWeight {
-        value: number,
-        unit,
+        value: chosen.value,
+        unit: chosen.unit,
     })
 }
 
@@ -208,20 +215,6 @@ fn parse_cas(line: &str) -> Option<ParsedWeight> {
 
 fn parse_toledo(line: &str) -> Option<ParsedWeight> {
     // Lines like "S S     0.525 kg" or "   0.525 kg"
-    if let Some(rest) = line.split_whitespace().last() {
-        if rest.eq_ignore_ascii_case("kg")
-            || rest.eq_ignore_ascii_case("g")
-            || rest.eq_ignore_ascii_case("lb")
-        {
-            let without_unit = line
-                .rsplit_once(' ')
-                .map(|(lhs, _)| lhs.trim())
-                .unwrap_or(line);
-            if let Some(parsed) = parse_generic(without_unit) {
-                return Some(parsed);
-            }
-        }
-    }
     parse_generic(line)
 }
 
@@ -243,15 +236,6 @@ fn parse_mettler_sics(line: &str) -> Option<ParsedWeight> {
 
 fn parse_dibal(line: &str) -> Option<ParsedWeight> {
     // Often: <STX>PPPPPP.UUUkg<ETX> or plain decimal with kg
-    if let Some(idx) = line.to_ascii_lowercase().find("kg") {
-        let prefix = &line[..idx];
-        if let Some(number) = extract_decimal(prefix) {
-            return Some(ParsedWeight {
-                value: number,
-                unit: WeightUnit::Kg,
-            });
-        }
-    }
     parse_generic(line)
 }
 
@@ -280,58 +264,78 @@ fn parse_avery(line: &str) -> Option<ParsedWeight> {
 
 fn parse_rahul(line: &str) -> Option<ParsedWeight> {
     // +00000.525kg / -0001.250kg fixed width
-    let trimmed = line.trim();
-    if trimmed.len() < 5 {
+    if line.trim().len() < 5 {
         return None;
     }
-
-    let lower = trimmed.to_ascii_lowercase();
-    let unit = detect_unit(&lower);
-    let number = extract_decimal(trimmed)?;
-    Some(ParsedWeight {
-        value: number,
-        unit,
-    })
+    parse_generic(line)
 }
 
-fn detect_unit(lower: &str) -> WeightUnit {
-    if lower.contains("kg") {
-        WeightUnit::Kg
-    } else if lower.contains('g') && !lower.contains("kg") {
-        WeightUnit::G
-    } else if lower.contains("lb") {
-        WeightUnit::Lb
-    } else {
-        WeightUnit::Unknown
-    }
+struct NumberToken {
+    value: f64,
+    has_fraction: bool,
+    /// The unit written right after the number, if any.
+    unit: WeightUnit,
 }
 
-fn extract_decimal(input: &str) -> Option<f64> {
-    let mut token = String::new();
-    let mut started = false;
-
-    for ch in input.chars() {
-        if ch.is_ascii_digit() || ((ch == '.' || ch == ',') && started) {
-            token.push(if ch == ',' { '.' } else { ch });
-            started = true;
-        } else if ch == '+' || ch == '-' {
-            if !token.is_empty() {
-                break;
+/// Every number in the line, in order. Accepts a comma as the decimal separator and a
+/// sign separated from the digits by spaces ("+  0.435").
+fn scan_numbers(input: &str) -> Vec<NumberToken> {
+    fn finish(token: &mut String, rest: &str, out: &mut Vec<NumberToken>) {
+        let text = token.trim_end_matches('.');
+        if text.bytes().any(|b| b.is_ascii_digit()) {
+            if let Ok(value) = text.parse::<f64>() {
+                out.push(NumberToken {
+                    value,
+                    has_fraction: text.contains('.'),
+                    unit: unit_at_start(rest),
+                });
             }
+        }
+        token.clear();
+    }
+
+    let mut out = Vec::new();
+    let mut token = String::new();
+    let mut has_digit = false;
+    // Where the text after the last digit of the current token starts.
+    let mut after_digits = 0;
+
+    for (idx, ch) in input.char_indices() {
+        if ch.is_ascii_digit() {
             token.push(ch);
-            started = true;
+            has_digit = true;
+            after_digits = idx + 1;
+        } else if (ch == '.' || ch == ',') && has_digit {
+            token.push('.');
         } else if ch.is_ascii_whitespace() && (token == "+" || token == "-") {
             continue;
-        } else if started {
-            break;
+        } else {
+            finish(&mut token, &input[after_digits..], &mut out);
+            has_digit = false;
+            if ch == '+' || ch == '-' {
+                token.push(ch);
+            }
         }
     }
+    finish(&mut token, &input[after_digits..], &mut out);
+    out
+}
 
-    if token.is_empty() {
-        return None;
+/// The unit a number is followed by: "kg" in "0.435kg" or "0.435 kg". Letters elsewhere
+/// in the line (the G of "ST,GS" or of "WEIGHT") are not a unit.
+fn unit_at_start(rest: &str) -> WeightUnit {
+    let word: String = rest
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_alphabetic)
+        .collect();
+    match word.to_ascii_lowercase().as_str() {
+        "kg" | "kgs" => WeightUnit::Kg,
+        "g" | "gr" => WeightUnit::G,
+        "lb" | "lbs" => WeightUnit::Lb,
+        "oz" => WeightUnit::Oz,
+        _ => WeightUnit::Unknown,
     }
-
-    token.parse::<f64>().ok()
 }
 
 #[cfg(test)]
@@ -372,5 +376,42 @@ mod tests {
             .unwrap();
         assert!((parsed.value - 0.435).abs() < f64::EPSILON);
         assert_eq!(parsed.unit, WeightUnit::Kg);
+    }
+
+    fn kg(protocol: ScaleProtocol, line: &str) -> f64 {
+        let parsed = protocol.parse_line(line).unwrap();
+        parsed.unit.as_kg(parsed.value)
+    }
+
+    #[test]
+    fn letters_outside_the_unit_are_not_grams() {
+        // The G of WEIGHT, WGT and GS used to turn these into grams.
+        assert!((kg(ScaleProtocol::Excell, "WEIGHT 0.525") - 0.525).abs() < 1e-9);
+        assert!((kg(ScaleProtocol::Excell, "WGT:1.250") - 1.250).abs() < 1e-9);
+        assert!((kg(ScaleProtocol::Generic, "ST,GS,+0.435") - 0.435).abs() < 1e-9);
+        assert!((kg(ScaleProtocol::Generic, "GROSS 1.250") - 1.250).abs() < 1e-9);
+    }
+
+    #[test]
+    fn units_after_the_number_are_converted() {
+        assert!((kg(ScaleProtocol::Toledo, "   500 g") - 0.5).abs() < 1e-9);
+        assert!((kg(ScaleProtocol::Generic, "1250g") - 1.25).abs() < 1e-9);
+        assert!((kg(ScaleProtocol::Generic, "2 lb") - 0.907_184_74).abs() < 1e-9);
+        assert!((kg(ScaleProtocol::Generic, "16 oz") - 0.453_592_37).abs() < 1e-9);
+        assert!((kg(ScaleProtocol::Avery, "0,435 kg") - 0.435).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_weight_is_not_a_status_or_address_number() {
+        assert!((kg(ScaleProtocol::Generic, "ST,GS,00,+0.435") - 0.435).abs() < 1e-9);
+        assert!((kg(ScaleProtocol::Generic, "01 ST 1250 g") - 1.25).abs() < 1e-9);
+        assert!((kg(ScaleProtocol::Generic, "-  0.020kg") + 0.020).abs() < 1e-9);
+    }
+
+    #[test]
+    fn lines_without_a_number_give_no_reading() {
+        for line in ["OL", "-------", "ST,GS,+ kg", "1,250.5 kg"] {
+            assert!(ScaleProtocol::Generic.parse_line(line).is_none(), "{line}");
+        }
     }
 }

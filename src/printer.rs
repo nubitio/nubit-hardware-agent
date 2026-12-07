@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use hidapi::{HidApi, HidDevice};
 use thiserror::Error;
@@ -35,11 +35,16 @@ pub enum PrinterError {
 
 pub struct PrinterManager {
     config_store: Arc<ConfigStore>,
+    /// One job at a time: two jobs written at once would interleave on the paper.
+    printing: Mutex<()>,
 }
 
 impl PrinterManager {
     pub fn new(config_store: Arc<ConfigStore>) -> Self {
-        Self { config_store }
+        Self {
+            config_store,
+            printing: Mutex::new(()),
+        }
     }
 
     pub fn list(&self) -> Vec<String> {
@@ -70,6 +75,7 @@ impl PrinterManager {
     }
 
     pub fn print(&self, data: &[u8]) -> Result<(), PrinterError> {
+        let _job = self.printing.lock().unwrap_or_else(|e| e.into_inner());
         let config = self.config_store.get();
         let system = SystemPrinterManager::new(config.clone());
 

@@ -17,13 +17,17 @@ mod tray;
 use axum::{
     body::Bytes,
     extract::State,
-    http::{HeaderValue, Method, StatusCode},
+    http::{header, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Json, Response},
     routing::get,
     Router,
 };
 use serde_json::{json, Value};
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{
+    future::Future,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 use tracing::info;
 
 use config_store::{AgentConfigUpdate, ConfigStore, ConfigStoreError};
@@ -38,11 +42,13 @@ struct AppState {
     tray: Arc<tray::TrayHandle>,
     /// Port the HTTP server is bound to; differs from the config after an unapplied change.
     listening_port: u16,
+    /// Set when the HTTP server could not start; the tray and the panel show it.
+    server_error: Arc<OnceLock<String>>,
     version: &'static str,
 }
 
 fn main() {
-    init_tracing();
+    let log_guard = init_tracing();
 
     let config_store = Arc::new(ConfigStore::load());
     let scale = Arc::new(ScaleManager::new(Arc::clone(&config_store)));
@@ -52,6 +58,7 @@ fn main() {
         scale,
         tray: Arc::new(tray::TrayHandle::default()),
         listening_port: config_store.get().port,
+        server_error: Arc::default(),
         config_store,
         version: env!("CARGO_PKG_VERSION"),
     };
@@ -62,16 +69,20 @@ fn main() {
         let section = arg.strip_prefix("--panel")?;
         Some(panel::Section::from_arg(section.trim_start_matches('=')))
     });
-    tray::run(state, open_panel);
+    let exit_code = tray::run(state, open_panel);
+
+    // Dropping the guard writes out the log lines still queued.
+    drop(log_guard);
+    std::process::exit(exit_code);
 }
 
-fn init_tracing() {
+fn init_tracing() -> tracing_appender::non_blocking::WorkerGuard {
     let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "nubit_hardware_agent=info".into());
     let log_dir = paths::log_dir();
     let _ = std::fs::create_dir_all(&log_dir);
 
-    let file_appender = tracing_appender::rolling::never(log_dir, paths::LOG_FILE_NAME);
-    let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
+    let log = logs::RotatingLog::new(log_dir.join(paths::LOG_FILE_NAME), logs::MAX_LOG_BYTES);
+    let (non_blocking, guard) = tracing_appender::non_blocking(log);
 
     // Local time with its UTC offset: the people reading this file are at the machine.
     tracing_subscriber::fmt()
@@ -81,7 +92,7 @@ fn init_tracing() {
         .with_writer(non_blocking)
         .init();
 
-    std::mem::forget(guard);
+    guard
 }
 
 pub(crate) async fn run_server(
@@ -98,7 +109,10 @@ pub(crate) async fn run_server(
         .route("/scale/ports", get(list_scale_ports))
         .route("/scale/status", get(scale_status))
         .route("/scale/weight", get(scale_weight))
-        .layer(axum::middleware::from_fn(cors_and_pna))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            cors_and_pna,
+        ))
         .with_state(state);
 
     let addr = format!("127.0.0.1:{port}");
@@ -108,9 +122,28 @@ pub(crate) async fn run_server(
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await
-        .unwrap();
+}
 
-    Ok(())
+/// Whether the program holding `port` is another copy of this agent.
+pub(crate) async fn another_agent_on(port: u16) -> bool {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let probe = async {
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+        let request =
+            format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).await?;
+        let mut body = Vec::new();
+        stream.take(16 * 1024).read_to_end(&mut body).await?;
+        std::io::Result::Ok(body)
+    };
+    match tokio::time::timeout(Duration::from_secs(2), probe).await {
+        Ok(Ok(body)) => {
+            let text = String::from_utf8_lossy(&body);
+            text.contains("\"config_path\"") && text.contains("\"services\"")
+        }
+        _ => false,
+    }
 }
 
 /// A restart starts the new process before the old one has released the port, so give
@@ -130,13 +163,37 @@ async fn bind_with_retry(addr: &str) -> std::io::Result<tokio::net::TcpListener>
     }
 }
 
-async fn cors_and_pna(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let is_preflight = req.method() == Method::OPTIONS;
+/// Rejects requests a browser makes on behalf of a page that is not allowed, and answers
+/// CORS and Private Network Access for the ones that are.
+async fn cors_and_pna(
+    State(state): State<AppState>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let headers = req.headers();
 
-    if is_preflight {
+    // A page on another domain can point its name at 127.0.0.1 (DNS rebinding); it then
+    // arrives with that domain as Host.
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
+    if host.is_some_and(|host| !is_loopback_host(host)) {
+        return forbidden("Host not allowed");
+    }
+
+    let origin = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let allowed = state.config_store.get().allowed_origins;
+    if let Some(origin) = &origin {
+        if !origin_allowed(&allowed, origin) {
+            tracing::warn!("Rejected request from origin {origin}: not in allowed_origins");
+            return forbidden("Origin not allowed. Add it to allowed_origins in the agent.");
+        }
+    }
+
+    let mut response = if req.method() == Method::OPTIONS {
         let mut res = StatusCode::NO_CONTENT.into_response();
         let h = res.headers_mut();
-        h.insert("Access-Control-Allow-Origin", HeaderValue::from_static("*"));
         h.insert(
             "Access-Control-Allow-Methods",
             HeaderValue::from_static("GET, PUT, POST, OPTIONS"),
@@ -145,21 +202,47 @@ async fn cors_and_pna(req: axum::extract::Request, next: axum::middleware::Next)
             "Access-Control-Allow-Headers",
             HeaderValue::from_static("*"),
         );
-        h.insert(
-            "Access-Control-Allow-Private-Network",
-            HeaderValue::from_static("true"),
-        );
-        return res;
-    }
+        res
+    } else {
+        next.run(req).await
+    };
 
-    let mut response = next.run(req).await;
     let h = response.headers_mut();
-    h.insert("Access-Control-Allow-Origin", HeaderValue::from_static("*"));
+    // With a list, echo the caller's origin rather than `*`.
+    let allow_origin = match origin {
+        Some(origin) if !allowed.is_empty() => {
+            h.insert(header::VARY, HeaderValue::from_static("Origin"));
+            HeaderValue::from_str(&origin).unwrap_or(HeaderValue::from_static("null"))
+        }
+        _ => HeaderValue::from_static("*"),
+    };
+    h.insert("Access-Control-Allow-Origin", allow_origin);
     h.insert(
         "Access-Control-Allow-Private-Network",
         HeaderValue::from_static("true"),
     );
     response
+}
+
+fn forbidden(message: &str) -> Response {
+    (StatusCode::FORBIDDEN, Json(json!({ "error": message }))).into_response()
+}
+
+/// `127.0.0.1`, `localhost` or `[::1]`, with or without a port.
+fn is_loopback_host(host: &str) -> bool {
+    let name = match host.rsplit_once(':') {
+        Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => host,
+    };
+    name == "127.0.0.1" || name == "[::1]" || name.eq_ignore_ascii_case("localhost")
+}
+
+/// An empty list allows every origin.
+fn origin_allowed(allowed: &[String], origin: &str) -> bool {
+    allowed.is_empty()
+        || allowed
+            .iter()
+            .any(|a| a.eq_ignore_ascii_case(origin.trim_end_matches('/')))
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {
@@ -192,7 +275,11 @@ async fn put_config(
     Json(update): Json<AgentConfigUpdate>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let current = state.config_store.get();
-    let next = update.merge_into(current);
+    // Same checks as the panel: this endpoint is reachable from web pages.
+    let next = update
+        .merge_into(current)
+        .normalized()
+        .map_err(|message| (StatusCode::BAD_REQUEST, Json(json!({ "error": message }))))?;
 
     match state.config_store.save(next) {
         Ok(path) => {
@@ -221,7 +308,11 @@ async fn put_config(
 }
 
 async fn list_printers(State(state): State<AppState>) -> Json<Value> {
-    let printers = state.printer.list();
+    // Listing runs OS commands; keep it off the async workers.
+    let printer = Arc::clone(&state.printer);
+    let printers = tokio::task::spawn_blocking(move || printer.list())
+        .await
+        .unwrap_or_default();
     Json(json!({ "printers": printers }))
 }
 
@@ -236,11 +327,16 @@ async fn print_raw(
         ));
     }
 
-    state.printer.print(&body).map_err(|e| {
-        tracing::error!("Print error: {e}");
+    let printer = Arc::clone(&state.printer);
+    let result = tokio::task::spawn_blocking(move || printer.print(&body))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|printed| printed.map_err(|e| e.to_string()));
+    result.map_err(|message| {
+        tracing::error!("Print error: {message}");
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": e.to_string() })),
+            Json(json!({ "error": message })),
         )
     })?;
 
@@ -286,5 +382,41 @@ async fn scale_weight(
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": err.to_string() })),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_loopback_hosts_pass() {
+        for host in [
+            "127.0.0.1:8765",
+            "127.0.0.1",
+            "localhost:8765",
+            "LOCALHOST",
+            "[::1]:8765",
+        ] {
+            assert!(is_loopback_host(host), "{host}");
+        }
+        for host in [
+            "evil.example:8765",
+            "127.0.0.1.evil.example",
+            "192.168.1.5:8765",
+            "",
+        ] {
+            assert!(!is_loopback_host(host), "{host}");
+        }
+    }
+
+    #[test]
+    fn origin_list_is_enforced_only_when_set() {
+        assert!(origin_allowed(&[], "https://anything.example"));
+        let allowed = vec!["https://app.example.com".to_string()];
+        assert!(origin_allowed(&allowed, "https://app.example.com"));
+        assert!(!origin_allowed(&allowed, "https://app.example.com.evil.io"));
+        assert!(!origin_allowed(&allowed, "http://app.example.com"));
+        assert!(!origin_allowed(&allowed, "null"));
     }
 }
