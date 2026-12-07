@@ -1252,9 +1252,9 @@ impl PanelApp {
         widgets::group_title(ui, &th, "Seguridad");
         widgets::group(ui, &th, |rows, ui| {
             let hint = if draft.allowed_origins.is_empty() {
-                "Vacío: cualquier página abierta en este equipo puede imprimir, leer el peso y cambiar ajustes. Escribe la dirección de tu aplicación para que solo ella pueda. Varias, separadas por comas."
+                "Vacío: cualquier página abierta en este equipo puede imprimir, leer el peso y cambiar ajustes. Escribe la dirección de tu aplicación para que solo ella pueda (https://*.ejemplo.com para todos sus subdominios). Varias, separadas por comas."
             } else {
-                "Solo estas direcciones pueden usar el agente desde el navegador. Varias, separadas por comas."
+                "Solo estas direcciones pueden usar el agente desde el navegador. https://*.ejemplo.com permite todos los subdominios. Varias, separadas por comas."
             };
             rows.row(ui, "Sitios permitidos", hint, |ui| {
                 let response =

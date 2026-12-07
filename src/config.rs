@@ -232,9 +232,21 @@ impl AgentConfig {
             let host = origin
                 .strip_prefix("https://")
                 .or_else(|| origin.strip_prefix("http://"));
-            if !host.is_some_and(|h| !h.is_empty() && !h.contains(['/', ' ', '*'])) {
+            // `*.` may lead the host to allow every subdomain of a domain with a dot in
+            // it: `*.example.com`, not `*.com` or a `*` anywhere else.
+            let valid = host.is_some_and(|host| {
+                let (name, wildcard) = match host.strip_prefix("*.") {
+                    Some(rest) => (rest, true),
+                    None => (host, false),
+                };
+                !name.is_empty()
+                    && !name.contains(['/', ' ', '*'])
+                    && !name.starts_with('.')
+                    && (!wildcard || name.split(':').next().is_some_and(|n| n.contains('.')))
+            });
+            if !valid {
                 return Err(format!(
-                    "Origen permitido no válido: {origin}. Usa la forma https://app.ejemplo.com."
+                    "Origen permitido no válido: {origin}. Usa la forma https://app.ejemplo.com o https://*.ejemplo.com."
                 ));
             }
             if !origins.contains(&origin) {
@@ -333,10 +345,23 @@ mod tests {
         let config = config.normalized().unwrap();
         assert_eq!(config.allowed_origins, ["https://app.example.com"]);
 
+        let config = AgentConfig {
+            allowed_origins: vec!["https://*.Nubit.pe".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            config.normalized().unwrap().allowed_origins,
+            ["https://*.nubit.pe"]
+        );
+
         for bad in [
             "app.example.com",
-            "https://*.example.com",
             "https://a.com/x",
+            "https://*",
+            "https://*.pe",
+            "https://*.*.nubit.pe",
+            "https://erp.*.pe",
+            "https://*nubit.pe",
         ] {
             let config = AgentConfig {
                 allowed_origins: vec![bad.into()],

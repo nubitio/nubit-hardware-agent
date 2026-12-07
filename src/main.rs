@@ -242,7 +242,32 @@ fn origin_allowed(allowed: &[String], origin: &str) -> bool {
     allowed.is_empty()
         || allowed
             .iter()
-            .any(|a| a.eq_ignore_ascii_case(origin.trim_end_matches('/')))
+            .any(|pattern| origin_matches(pattern, origin))
+}
+
+/// `https://app.example.com` matches that origin alone. `https://*.example.com` matches
+/// every subdomain, at any depth, with the same scheme and port; not `example.com` itself.
+fn origin_matches(pattern: &str, origin: &str) -> bool {
+    let origin = origin.trim_end_matches('/').to_ascii_lowercase();
+    let pattern = pattern.to_ascii_lowercase();
+
+    let Some((scheme, domain)) = pattern.split_once("://*.") else {
+        return pattern == origin;
+    };
+    let Some((origin_scheme, origin_host)) = origin.split_once("://") else {
+        return false;
+    };
+    let Some(subdomain) = origin_host
+        .strip_suffix(domain)
+        .and_then(|rest| rest.strip_suffix('.'))
+    else {
+        return false;
+    };
+    origin_scheme == scheme
+        && !subdomain.is_empty()
+        && subdomain
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {
@@ -412,5 +437,34 @@ mod tests {
         assert!(!origin_allowed(&allowed, "https://app.example.com.evil.io"));
         assert!(!origin_allowed(&allowed, "http://app.example.com"));
         assert!(!origin_allowed(&allowed, "null"));
+    }
+
+    #[test]
+    fn wildcard_origins_match_subdomains_only() {
+        let allowed = vec!["https://*.nubit.pe".to_string()];
+        for origin in [
+            "https://erp.nubit.pe",
+            "https://ERP.Nubit.pe",
+            "https://tienda.clientes.nubit.pe",
+        ] {
+            assert!(origin_allowed(&allowed, origin), "{origin}");
+        }
+        for origin in [
+            "https://nubit.pe",
+            "http://erp.nubit.pe",
+            "https://erp.nubit.pe:8443",
+            "https://evilnubit.pe",
+            "https://nubit.pe.evil.io",
+            "https://erp.nubit.pe.evil.io",
+            "https://evil.io/.nubit.pe",
+            "https://.nubit.pe",
+            "null",
+        ] {
+            assert!(!origin_allowed(&allowed, origin), "{origin}");
+        }
+
+        let with_port = vec!["http://*.localhost:5173".to_string()];
+        assert!(origin_allowed(&with_port, "http://app.localhost:5173"));
+        assert!(!origin_allowed(&with_port, "http://app.localhost"));
     }
 }

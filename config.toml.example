@@ -21,6 +21,7 @@ port = 8765
 # Web origins allowed to call the API. Empty (default): any site open in a browser on this
 # machine can print, read the weight and change settings. Recommended: list your app.
 # allowed_origins = ["https://app.example.com"]
+# allowed_origins = ["https://*.example.com"]   # every subdomain; not example.com itself
 
 # ── Printer ───────────────────────────────────────────────────────────────────
 # Client apps can set prefer_system_backend and system_printer_name via PUT /config.

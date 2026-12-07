@@ -35,7 +35,9 @@ defaults; the reason is in the log.
 | `allowed_origins` | `[]` | Web origins that may call the API, e.g. `["https://app.example.com"]`. Empty allows any site. Set in the panel (Agente → Seguridad) or in the file, never through `PUT /config` |
 
 An origin is scheme, host and port exactly as the browser shows them, without a path:
-`https://app.example.com`, `http://localhost:5173`. Requests without an `Origin` header
+`https://app.example.com`, `http://localhost:5173`. `https://*.example.com` allows every
+subdomain of `example.com` (at any depth, same scheme and port) but not `example.com`
+itself; list that one too if you need it. The `*` is only accepted as the first label. Requests without an `Origin` header
 (`curl`, native programs on the machine) are not affected.
 
 ### Printer (top level of the file)
