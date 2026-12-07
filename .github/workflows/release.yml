@@ -133,3 +133,6 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+          # A tag like v0.6.0-rc.1 is a pre-release: it never becomes "latest", which is
+          # what the installers download.
+          prerelease: ${{ contains(github.ref_name, '-') }}
