@@ -136,6 +136,32 @@ impl ScaleProtocol {
     }
 }
 
+/// What the scale itself says about a frame, in the "ST,GS,+0.435kg" family of formats
+/// (A&D, CAS, Excell and their clones): the first field is ST, US or OL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameFlag {
+    /// No flag, or one this agent does not know.
+    None,
+    Stable,
+    /// The weight is still moving.
+    Unstable,
+    /// Over capacity: the number in the frame, if any, is not a weight.
+    Overload,
+}
+
+pub fn frame_flag(raw: &str) -> FrameFlag {
+    let line = sanitize_line(raw);
+    let Some((first, _)) = line.split_once(',') else {
+        return FrameFlag::None;
+    };
+    match first.trim().to_ascii_uppercase().as_str() {
+        "ST" => FrameFlag::Stable,
+        "US" => FrameFlag::Unstable,
+        "OL" => FrameFlag::Overload,
+        _ => FrameFlag::None,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedWeight {
     pub value: f64,
@@ -406,6 +432,15 @@ mod tests {
         assert!((kg(ScaleProtocol::Generic, "ST,GS,00,+0.435") - 0.435).abs() < 1e-9);
         assert!((kg(ScaleProtocol::Generic, "01 ST 1250 g") - 1.25).abs() < 1e-9);
         assert!((kg(ScaleProtocol::Generic, "-  0.020kg") + 0.020).abs() < 1e-9);
+    }
+
+    #[test]
+    fn reads_the_scale_own_status_field() {
+        assert_eq!(frame_flag("ST,GS,+  0.435kg"), FrameFlag::Stable);
+        assert_eq!(frame_flag("US,GS,+  0.435kg\r"), FrameFlag::Unstable);
+        assert_eq!(frame_flag("\x02ol,GS,+  0.000kg"), FrameFlag::Overload);
+        assert_eq!(frame_flag("     0.525 kg"), FrameFlag::None);
+        assert_eq!(frame_flag("USB 0.5"), FrameFlag::None);
     }
 
     #[test]

@@ -274,14 +274,12 @@ async fn put_config(
     State(state): State<AppState>,
     Json(update): Json<AgentConfigUpdate>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let current = state.config_store.get();
     // Same checks as the panel: this endpoint is reachable from web pages.
-    let next = update
-        .merge_into(current)
-        .normalized()
-        .map_err(|message| (StatusCode::BAD_REQUEST, Json(json!({ "error": message }))))?;
+    let saved = state
+        .config_store
+        .update(|current| update.merge_into(current).normalized());
 
-    match state.config_store.save(next) {
+    match saved {
         Ok(path) => {
             state.scale.reload();
             state.tray.send(tray::AgentCommand::ConfigChanged);
@@ -289,18 +287,14 @@ async fn put_config(
                 "ok": true,
                 "path": path.display().to_string(),
                 "config": state.config_store.get(),
-                "message": "Configuración guardada. La balanza se reconectó con los nuevos parámetros.",
+                "message": "Configuración guardada.",
             })))
         }
         Err(ConfigStoreError::Io(err)) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": err.to_string() })),
         )),
-        Err(ConfigStoreError::Serialize(err)) => Err((
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": err.to_string() })),
-        )),
-        Err(ConfigStoreError::Parse(err)) => Err((
+        Err(err) => Err((
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": err.to_string() })),
         )),

@@ -15,7 +15,7 @@ use thiserror::Error;
 use crate::config::ScaleConfig;
 use crate::config_store::ConfigStore;
 
-use super::protocols::{ScaleProtocol, WeightUnit};
+use super::protocols::{frame_flag, FrameFlag, ScaleProtocol, WeightUnit};
 
 #[derive(Debug, Error)]
 pub enum ScaleError {
@@ -129,8 +129,8 @@ impl ScaleManager {
             .unwrap_or_default()
             .into_iter()
             .map(|port| SerialPortInfo {
+                description: Some(describe_port(&port.port_type)),
                 name: port.port_name,
-                description: Some(format!("{:?}", port.port_type)),
             })
             .collect()
     }
@@ -356,32 +356,63 @@ fn run_reader(
                 continue;
             }
 
-            if let Some(parsed) = protocol.parse_line(&line) {
-                publish_reading(
-                    reading,
-                    protocol,
-                    port_name,
-                    &line,
-                    &parsed,
-                    tracker.update(parsed.unit.as_kg(parsed.value)),
-                );
-            }
+            handle_frame(reading, protocol, port_name, &mut tracker, &line);
         }
 
         if buffer.len() > 80 {
             let raw = String::from_utf8_lossy(&buffer).to_string();
-            if let Some(parsed) = protocol.parse_line(&raw) {
-                publish_reading(
-                    reading,
-                    protocol,
-                    port_name,
-                    &raw,
-                    &parsed,
-                    tracker.update(parsed.unit.as_kg(parsed.value)),
-                );
-            }
+            handle_frame(reading, protocol, port_name, &mut tracker, &raw);
             buffer.clear();
         }
+    }
+}
+
+fn handle_frame(
+    reading: &Arc<RwLock<WeightReading>>,
+    protocol: ScaleProtocol,
+    port_name: &str,
+    tracker: &mut StabilityTracker,
+    raw: &str,
+) {
+    let flag = frame_flag(raw);
+    if flag == FrameFlag::Overload {
+        // Not a weight: stop reporting the previous one right away.
+        if let Ok(mut rd) = reading.write() {
+            rd.stable = false;
+            rd.updated_at_ms = 0;
+        }
+        return;
+    }
+
+    if let Some(parsed) = protocol.parse_line(raw) {
+        let steady = tracker.update(parsed.unit.as_kg(parsed.value));
+        // The scale's own "unstable" outranks equal readings in a row.
+        let stable = steady && flag != FrameFlag::Unstable;
+        publish_reading(reading, protocol, port_name, raw, &parsed, stable);
+    }
+}
+
+/// A label for the port list. Leaves out the USB serial number: the list is served to
+/// web pages, and a serial number identifies the machine.
+fn describe_port(port_type: &serialport::SerialPortType) -> String {
+    match port_type {
+        serialport::SerialPortType::UsbPort(usb) => {
+            let name = [usb.manufacturer.as_deref(), usb.product.as_deref()]
+                .into_iter()
+                .flatten()
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if name.is_empty() {
+                format!("USB (VID:{:04X} PID:{:04X})", usb.vid, usb.pid)
+            } else {
+                format!("USB {name} (VID:{:04X} PID:{:04X})", usb.vid, usb.pid)
+            }
+        }
+        serialport::SerialPortType::BluetoothPort => "Bluetooth".to_owned(),
+        serialport::SerialPortType::PciPort => "Puerto serie integrado".to_owned(),
+        serialport::SerialPortType::Unknown => "Puerto serie".to_owned(),
     }
 }
 
@@ -679,6 +710,60 @@ mod tests {
             raw: None,
             updated_at_ms,
         }
+    }
+
+    fn handled(lines: &[&str]) -> WeightReading {
+        let reading = Arc::new(RwLock::new(reading_at(0)));
+        let mut tracker = StabilityTracker::new(2, 50);
+        for (i, line) in lines.iter().enumerate() {
+            if i > 0 {
+                thread::sleep(Duration::from_millis(60));
+            }
+            handle_frame(&reading, ScaleProtocol::Generic, "test", &mut tracker, line);
+        }
+        let reading = reading.read().unwrap().clone();
+        reading
+    }
+
+    #[test]
+    fn equal_readings_become_stable_after_the_window() {
+        let frame = "ST,GS,+  0.435kg";
+        assert!(!handled(&[frame]).stable);
+        let reading = handled(&[frame, frame]);
+        assert!(reading.stable);
+        assert!((reading.kg - 0.435).abs() < 1e-9);
+        // A different weight starts over.
+        assert!(!handled(&[frame, frame, "ST,GS,+  0.900kg"]).stable);
+    }
+
+    #[test]
+    fn the_scale_unstable_flag_wins() {
+        let frame = "US,GS,+  0.435kg";
+        let reading = handled(&[frame, frame, frame]);
+        assert!(!reading.stable);
+        assert!(reading.updated_at_ms > 0);
+    }
+
+    #[test]
+    fn overload_drops_the_previous_weight() {
+        let frame = "ST,GS,+  0.435kg";
+        let reading = handled(&[frame, frame, "OL,GS,+  0.000kg"]);
+        assert_eq!(reading.updated_at_ms, 0);
+        assert!(!reading.stable);
+    }
+
+    #[test]
+    fn port_labels_leave_out_the_serial_number() {
+        let usb = serialport::SerialPortType::UsbPort(serialport::UsbPortInfo {
+            vid: 0x067b,
+            pid: 0x2303,
+            serial_number: Some("SECRET123".into()),
+            manufacturer: Some("Prolific".into()),
+            product: Some("USB-Serial".into()),
+        });
+        let label = describe_port(&usb);
+        assert_eq!(label, "USB Prolific USB-Serial (VID:067B PID:2303)");
+        assert!(!label.contains("SECRET"));
     }
 
     #[test]

@@ -1,0 +1,8 @@
+[advisories]
+ignore = [
+    # quick-xml 0.39: denial of service on untrusted XML. It is only used by
+    # wayland-scanner, a build-time macro that reads the protocol files shipped with the
+    # crate; nothing parses XML at run time. Remove when winit moves to a fixed version.
+    "RUSTSEC-2026-0194",
+    "RUSTSEC-2026-0195",
+]

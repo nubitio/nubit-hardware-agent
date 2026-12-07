@@ -103,7 +103,7 @@ With a reading:
 |-------|-------|
 | `kg` | Weight converted to kilograms. Use this one |
 | `value`, `unit` | What the scale sent. `unit` is `kg`, `g`, `lb`, `oz` or `unknown` (treated as kg). The unit is the one written right after the number |
-| `stable` | The same weight (±1 g) arrived `stable_reads` times in a row |
+| `stable` | The same weight (±1 g) arrived `stable_reads` times in a row, and the scale does not flag the frame as unstable (`US,…`). An overload frame (`OL,…`) clears the reading |
 | `raw` | The last line received, for diagnostics |
 | `updated_at_ms` | Unix time in milliseconds of the last parsed line |
 
@@ -129,10 +129,11 @@ the value is within the `max_age_ms` limit.
 ## GET /scale/ports
 
 ```json
-{ "ports": [ { "name": "/dev/ttyUSB0", "description": "UsbPort(UsbPortInfo { vid: 1659, … })" } ] }
+{ "ports": [ { "name": "/dev/ttyUSB0", "description": "USB Prolific USB-Serial (VID:067B PID:2303)" } ] }
 ```
 
-`description` is a debugging string, not a stable format.
+`description` is a label to show next to the name, not a stable format. It never includes
+the device serial number.
 
 ## GET /scale/protocols
 

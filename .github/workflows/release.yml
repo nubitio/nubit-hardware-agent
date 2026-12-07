@@ -16,7 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # The oldest runner available: the binary needs the glibc it was built with
+          # or newer, so building on the latest one shuts out older distributions.
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             artifact: nubit-hardware-agent
             archive: nubit-hardware-agent-linux-x86_64.tar.gz
@@ -42,6 +44,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
       - name: Install Linux system deps
@@ -69,7 +72,7 @@ jobs:
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Install cargo-about
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
           tool: cargo-about@0.9.3
 

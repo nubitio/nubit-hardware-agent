@@ -1,6 +1,6 @@
 use std::{
     path::PathBuf,
-    sync::{Arc, RwLock},
+    sync::{Arc, Mutex, RwLock},
 };
 
 use serde::{Deserialize, Serialize};
@@ -19,11 +19,17 @@ pub enum ConfigStoreError {
 
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+
+    /// A value is out of range; the message is for the person changing the settings.
+    #[error("{0}")]
+    Invalid(String),
 }
 
 #[derive(Clone)]
 pub struct ConfigStore {
     inner: Arc<RwLock<StoredConfig>>,
+    /// Held across read-change-save, so two updates at once do not undo each other.
+    updating: Arc<Mutex<()>>,
 }
 
 #[derive(Clone)]
@@ -61,6 +67,7 @@ impl ConfigStore {
     fn from_parts(path: PathBuf, agent: AgentConfig) -> Self {
         Self {
             inner: Arc::new(RwLock::new(StoredConfig { path, agent })),
+            updating: Arc::default(),
         }
     }
 
@@ -70,6 +77,16 @@ impl ConfigStore {
 
     pub fn path(&self) -> PathBuf {
         self.inner.read().expect("config lock").path.clone()
+    }
+
+    /// Changes the current configuration and saves it, as one step.
+    pub fn update(
+        &self,
+        change: impl FnOnce(AgentConfig) -> Result<AgentConfig, String>,
+    ) -> Result<PathBuf, ConfigStoreError> {
+        let _guard = self.updating.lock().unwrap_or_else(|e| e.into_inner());
+        let next = change(self.get()).map_err(ConfigStoreError::Invalid)?;
+        self.save(next)
     }
 
     pub fn save(&self, agent: AgentConfig) -> Result<PathBuf, ConfigStoreError> {
@@ -209,5 +226,65 @@ impl AgentConfigUpdate {
         }
 
         next
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store_in(dir: &std::path::Path) -> ConfigStore {
+        std::fs::create_dir_all(dir).unwrap();
+        ConfigStore::from_parts(dir.join("config.toml"), AgentConfig::default())
+    }
+
+    #[test]
+    fn printer_fields_merge_and_scale_is_replaced() {
+        let mut current = AgentConfig::default();
+        current.printer.system_printer_name = Some("POS".into());
+        current.scale.baud_rate = 4800;
+        current.allowed_origins = vec!["https://app.example.com".into()];
+
+        let update: AgentConfigUpdate = serde_json::from_str(
+            r#"{ "printer": { "prefer_system_backend": true },
+                 "scale": { "enabled": true, "serial_port": "COM3" },
+                 "allowed_origins": [] }"#,
+        )
+        .unwrap();
+        let next = update.merge_into(current);
+
+        assert!(next.printer.prefer_system_backend);
+        assert_eq!(next.printer.system_printer_name.as_deref(), Some("POS"));
+        assert_eq!(next.scale.serial_port.as_deref(), Some("COM3"));
+        assert_eq!(next.scale.baud_rate, 9600);
+        // Not part of the API payload: a web page cannot open the agent to other sites.
+        assert_eq!(next.allowed_origins, ["https://app.example.com"]);
+    }
+
+    #[test]
+    fn update_saves_valid_changes_and_refuses_invalid_ones() {
+        let dir = std::env::temp_dir().join(format!("nha-store-test-{}", std::process::id()));
+        let store = store_in(&dir);
+
+        let path = store
+            .update(|mut config| {
+                config.port = 9000;
+                config.normalized()
+            })
+            .unwrap();
+        assert_eq!(store.get().port, 9000);
+        let on_disk: AgentConfig =
+            toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(on_disk.port, 9000);
+        assert!(!dir.join("config.toml.tmp").exists());
+
+        let refused = store.update(|mut config| {
+            config.port = 80;
+            config.normalized()
+        });
+        assert!(matches!(refused, Err(ConfigStoreError::Invalid(_))));
+        assert_eq!(store.get().port, 9000);
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

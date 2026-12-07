@@ -325,8 +325,10 @@ mod tests {
 
     #[test]
     fn normalized_checks_allowed_origins() {
-        let mut config = AgentConfig::default();
-        config.allowed_origins = vec![" https://App.Example.com/ ".into(), "".into()];
+        let config = AgentConfig {
+            allowed_origins: vec![" https://App.Example.com/ ".into(), "".into()],
+            ..Default::default()
+        };
         let config = config.normalized().unwrap();
         assert_eq!(config.allowed_origins, ["https://app.example.com"]);
 
@@ -335,16 +337,20 @@ mod tests {
             "https://*.example.com",
             "https://a.com/x",
         ] {
-            let mut config = AgentConfig::default();
-            config.allowed_origins = vec![bad.into()];
+            let config = AgentConfig {
+                allowed_origins: vec![bad.into()],
+                ..Default::default()
+            };
             assert!(config.normalized().is_err(), "{bad}");
         }
     }
 
     #[test]
     fn allowed_origins_survive_a_toml_round_trip() {
-        let mut config = AgentConfig::default();
-        config.allowed_origins = vec!["https://app.example.com".into()];
+        let config = AgentConfig {
+            allowed_origins: vec!["https://app.example.com".into()],
+            ..Default::default()
+        };
         let text = toml::to_string_pretty(&config).unwrap();
         assert_eq!(toml::from_str::<AgentConfig>(&text).unwrap(), config);
     }
