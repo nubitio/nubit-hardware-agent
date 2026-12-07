@@ -32,7 +32,7 @@ defaults; the reason is in the log.
 | `port` | `8765` | HTTP port on `127.0.0.1`. Needs a restart |
 | `tray_icon` | `"auto"` | `auto`, `color`, `dark` or `light`. Needs a restart |
 | `panel_theme` | `"auto"` | Panel colors: `auto` (follow the system), `dark` or `light`. Set by the theme button in the panel |
-| `allowed_origins` | `[]` | Web origins that may call the API, e.g. `["https://app.example.com"]`. Empty allows any site. Edited in the file only, not through `PUT /config` |
+| `allowed_origins` | `[]` | Web origins that may call the API, e.g. `["https://app.example.com"]`. Empty allows any site. Set in the panel (Agente → Seguridad) or in the file, never through `PUT /config` |
 
 An origin is scheme, host and port exactly as the browser shows them, without a path:
 `https://app.example.com`, `http://localhost:5173`. Requests without an `Origin` header

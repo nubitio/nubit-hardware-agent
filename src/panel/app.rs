@@ -93,6 +93,8 @@ pub struct PanelApp {
 
     saved: AgentConfig,
     draft: AgentConfig,
+    /// What is typed in the allowed-origins field; `draft.allowed_origins` is its parsed form.
+    origins_text: String,
 
     printers: Option<Vec<String>>,
     printers_rx: Option<Receiver<Vec<String>>>,
@@ -121,6 +123,7 @@ impl PanelApp {
 
         Self {
             textures: Textures::load(ctx),
+            origins_text: saved.allowed_origins.join(", "),
             draft: saved.clone(),
             saved,
             state,
@@ -1206,6 +1209,11 @@ impl PanelApp {
         let draft = &mut self.draft;
         let saved = &self.saved;
         let folder = &self.textures.folder;
+        // The draft was replaced from outside the field (saved, discarded, reloaded).
+        let origins_text = &mut self.origins_text;
+        if parse_origins(origins_text) != draft.allowed_origins {
+            *origins_text = draft.allowed_origins.join(", ");
+        }
 
         widgets::group_title(ui, &th, "API local");
         widgets::group(ui, &th, |rows, ui| {
@@ -1237,6 +1245,25 @@ impl PanelApp {
                     });
                 if draft.tray_icon != saved.tray_icon {
                     widgets::mark_modified(ui, combo.response.rect);
+                }
+            });
+        });
+
+        widgets::group_title(ui, &th, "Seguridad");
+        widgets::group(ui, &th, |rows, ui| {
+            let hint = if draft.allowed_origins.is_empty() {
+                "Vacío: cualquier página abierta en este equipo puede imprimir, leer el peso y cambiar ajustes. Escribe la dirección de tu aplicación para que solo ella pueda. Varias, separadas por comas."
+            } else {
+                "Solo estas direcciones pueden usar el agente desde el navegador. Varias, separadas por comas."
+            };
+            rows.row(ui, "Sitios permitidos", hint, |ui| {
+                let response =
+                    widgets::text_field(ui, origins_text, 250.0, "https://app.ejemplo.com", true);
+                if response.changed() {
+                    draft.allowed_origins = parse_origins(origins_text);
+                }
+                if draft.allowed_origins != saved.allowed_origins {
+                    widgets::mark_modified(ui, response.rect);
                 }
             });
         });
@@ -1571,6 +1598,14 @@ fn path_line(ui: &mut Ui, th: &Theme, path: &str) {
 }
 
 /// Text field for a value that may be left empty ("not set").
+/// The origins typed in the panel, separated by commas or spaces.
+fn parse_origins(text: &str) -> Vec<String> {
+    text.split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 fn optional_text(ui: &mut Ui, value: &mut Option<String>, saved: &Option<String>, hint: &str) {
     let mut text = value.clone().unwrap_or_default();
     let response = widgets::text_field(ui, &mut text, 104.0, hint, true);
@@ -1622,6 +1657,24 @@ mod tests {
         let entry = parse_log_line("thread 'main' panicked at src/x.rs".to_owned());
         assert_eq!(entry.time, "");
         assert_eq!(entry.message, "thread 'main' panicked at src/x.rs");
+    }
+
+    #[test]
+    fn origins_field_accepts_commas_and_spaces() {
+        assert_eq!(
+            parse_origins(" https://a.example,http://localhost:5173  https://b.example, "),
+            [
+                "https://a.example",
+                "http://localhost:5173",
+                "https://b.example"
+            ]
+        );
+        assert!(parse_origins(" , ").is_empty());
+        // Typing a separator does not change the parsed list, so the field keeps it.
+        assert_eq!(
+            parse_origins("https://a.example,"),
+            parse_origins("https://a.example")
+        );
     }
 
     #[test]
