@@ -9,7 +9,9 @@ Base URL: `http://127.0.0.1:8765` (the port is configurable, see [configuration]
   and allow `GET, PUT, POST, OPTIONS` with any header.
 - There is no authentication. With `allowed_origins` empty (the default) any origin is
   accepted. With a list, a request from another origin gets `403`, and the allowed one is
-  echoed in `Access-Control-Allow-Origin`. See [Security](../README.md#security).
+  echoed in `Access-Control-Allow-Origin`. That `403` is readable by the page (since
+  0.6.1), so an app can tell "this site is not allowed in the agent" from "the agent is
+  not running": check the status of `GET /health`. See [Security](../README.md#security).
 - A request whose `Host` header is not `127.0.0.1`, `localhost` or `[::1]` gets `403`.
 
 | Method | Path | Purpose |

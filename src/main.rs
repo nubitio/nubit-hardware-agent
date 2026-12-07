@@ -200,7 +200,20 @@ async fn cors_and_pna(
     if let Some(origin) = &origin {
         if !origin_allowed(&allowed, origin) {
             tracing::warn!("Rejected request from origin {origin}: not in allowed_origins");
-            return forbidden("Origin not allowed. Add it to allowed_origins in the agent.");
+            // The page may read this refusal (and nothing else), so the app can tell
+            // "this site is not allowed" from "the agent is not installed".
+            let mut response =
+                forbidden("Origin not allowed. Add it to allowed_origins in the agent.");
+            let h = response.headers_mut();
+            if let Ok(value) = HeaderValue::from_str(origin) {
+                h.insert("Access-Control-Allow-Origin", value);
+                h.insert(header::VARY, HeaderValue::from_static("Origin"));
+            }
+            h.insert(
+                "Access-Control-Allow-Private-Network",
+                HeaderValue::from_static("true"),
+            );
+            return response;
         }
     }
 
