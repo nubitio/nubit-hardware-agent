@@ -77,3 +77,11 @@ max_age_ms = 3000     # a reading older than this is not reported; 0 = keep the 
 # curl http://127.0.0.1:8765/scale/weight   # check "raw" if kg is null
 # Logs: ~/Library/Logs/nubit-hardware-agent/agent.log (macOS)
 #       ~/.local/share/nubit-hardware-agent/agent.log or journalctl (Linux)
+
+# ── Extra printers ────────────────────────────────────────────────────────────
+# Labels, kitchen… A job picks one with POST /print?printer=<name>; jobs that name none
+# use the printer configured above. Keep these tables at the end of the file.
+
+# [[printers]]
+# name = "etiquetas"
+# system_printer_name = "ZDesigner ZD220"   # exact name from GET /printers

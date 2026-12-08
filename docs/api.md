@@ -46,10 +46,15 @@ printer is plugged in. Use `GET /printers` to see devices.
 ## GET /printers
 
 ```json
-{ "printers": ["TM-T20III (VID:04B8 PID:0E28)", "POS_D_BASIC_230"] }
+{
+  "printers": ["TM-T20III (VID:04B8 PID:0E28)", "POS_D_BASIC_230", "ZDesigner ZD220"],
+  "named": [{ "name": "etiquetas", "system_printer_name": "ZDesigner ZD220" }]
+}
 ```
 
-One list with two kinds of entries:
+`named` (since 0.6.2) lists the [extra printers](#extra-printers) a job can ask for by name.
+
+`printers` is one list with two kinds of entries:
 
 - **USB HID printers** end in `(VID:xxxx PID:xxxx)`. Only devices from known thermal
   printer vendors are listed, or from `usb_vendor_id` when it is set.
@@ -64,12 +69,16 @@ when the user opens a settings screen, not on every page load.
 Sends the request body to the printer unchanged.
 
 - `Content-Type: application/octet-stream`
-- Body: ESC/POS bytes, up to 2 MB.
+- Body: the printer's own language (ESC/POS for receipts; ZPL, TSPL or EPL for labels),
+  up to 2 MB. The agent does not read or convert it.
+- `?printer=<name>` (optional, since 0.6.2): send the job to that
+  [extra printer](#extra-printers) instead of the main one.
 
 | Status | Meaning |
 |--------|---------|
 | `204` | The bytes were written to the printer, or accepted by the spooler |
 | `400` | Empty body |
+| `404` | `?printer=` names a printer that is not configured in the agent |
 | `500` | No printer found, or the write failed. `error` has the reason |
 
 Which printer receives the job:
@@ -82,6 +91,25 @@ The spooler target is `system_printer_name`, or the OS default printer when it i
 Jobs are sent raw (`lp -o raw` / `RAW` datatype), so the printer driver does not alter them.
 
 `204` from the spooler path means the job was queued, not that paper came out.
+
+### Extra printers
+
+A till often has more than one printer: receipts, labels, a kitchen printer. The main
+printer (the rules above) receives every job that names none. Each extra printer has a
+short name and one spooler queue, set in the panel (Impresora → Impresoras adicionales),
+in the file (`[[printers]]`) or through `PUT /config`:
+
+```
+POST /print?printer=etiquetas
+```
+
+- The name is matched without regard to case.
+- A named job goes to that queue only. If the queue is missing the job fails; it never
+  falls back to another printer, so a label cannot come out as a receipt.
+- Extra printers use the OS spooler, not USB HID. Install the printer in the OS first
+  (label printers usually need the vendor's driver or a raw queue).
+- An agent older than 0.6.2 ignores `?printer=` and prints on the main printer. Check
+  `version` in `GET /health`, or that `GET /printers` has `named`, before sending labels.
 
 ## GET /scale/weight
 
@@ -187,7 +215,7 @@ parameters, and the next print job uses the new printer settings.
 }
 ```
 
-All top-level keys are optional: `port`, `tray_icon`, `printer`, `scale`.
+All top-level keys are optional: `port`, `tray_icon`, `printer`, `scale`, `printers`.
 `allowed_origins` and `auto_update` cannot be changed here.
 
 The result is checked like the panel does (port range, known protocol, a serial port when
@@ -199,6 +227,9 @@ Two rules to know:
 - **`printer` merges.** Only the fields you send change. Note the request nests printer
   fields under `printer`, while `GET /config` returns them at the top level. A printer
   field cannot be cleared back to "not set" through this endpoint; the panel can.
+- **`printers` replaces.** The array you send becomes the whole list of
+  [extra printers](#extra-printers): `[{ "name": "etiquetas", "system_printer_name": "…" }]`.
+  Send `[]` to remove them all.
 - **`scale` replaces.** The object you send becomes the whole scale configuration, and
   missing fields go back to their defaults. Read the current `scale` object, change what
   you need, and send it back complete.

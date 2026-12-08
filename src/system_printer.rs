@@ -39,6 +39,11 @@ impl SystemPrinterManager {
     pub fn print(&self, data: &[u8]) -> Result<(), SystemPrinterError> {
         print_with_system_backend(data, self.config.printer.system_printer_name.as_deref())
     }
+
+    /// Sends the job to that queue and no other.
+    pub fn print_to(&self, printer_name: &str, data: &[u8]) -> Result<(), SystemPrinterError> {
+        print_with_system_backend(data, Some(printer_name))
+    }
 }
 
 fn is_virtual_printer_name(name: &str) -> bool {

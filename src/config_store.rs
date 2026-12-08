@@ -185,6 +185,9 @@ pub struct AgentConfigUpdate {
     pub printer: Option<PrinterConfigUpdate>,
     #[serde(default)]
     pub scale: Option<crate::config::ScaleConfig>,
+    /// Replaces the whole list of extra printers.
+    #[serde(default)]
+    pub printers: Option<Vec<crate::config::NamedPrinter>>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Default)]
@@ -228,6 +231,10 @@ impl AgentConfigUpdate {
 
         if let Some(scale) = self.scale {
             next.scale = scale;
+        }
+
+        if let Some(printers) = self.printers {
+            next.printers = printers;
         }
 
         next

@@ -727,7 +727,7 @@ impl PanelApp {
         self.head(
             ui,
             "Impresora",
-            "Impresoras térmicas ESC/POS, por USB directo o por la cola de impresión del sistema.",
+            "Tickets ESC/POS por USB directo o por la cola del sistema, y más impresoras por nombre.",
             |this, ui| {
                 let busy = this.print_rx.is_some();
                 let label = if busy {
@@ -869,6 +869,82 @@ impl PanelApp {
                 number(ui, &mut draft.chunk_size, saved.chunk_size, 2..=65536);
             });
         });
+
+        widgets::group_title(ui, &th, "Impresoras adicionales");
+        let extra = &mut self.draft.printers;
+        let saved_extra = &self.saved.printers;
+        let mut remove: Option<usize> = None;
+        let mut add = false;
+        widgets::group(ui, &th, |rows, ui| {
+            for (index, printer) in extra.iter_mut().enumerate() {
+                let saved = saved_extra.get(index);
+                rows.row(
+                    ui,
+                    "Nombre",
+                    "Con el que la aplicación la pide, por ejemplo etiquetas.",
+                    |ui| {
+                        if widgets::button(ui, &th, ButtonKind::Ghost, None, "Quitar").clicked() {
+                            remove = Some(index);
+                        }
+                        let response =
+                            widgets::text_field(ui, &mut printer.name, 150.0, "etiquetas", true);
+                        if saved.is_none_or(|saved| saved.name != printer.name) {
+                            widgets::mark_modified(ui, response.rect);
+                        }
+                    },
+                );
+                rows.row(
+                    ui,
+                    "Impresora del sistema",
+                    "Solo imprime en esta; si no está, el trabajo falla.",
+                    |ui| {
+                        let current = printer.system_printer_name.clone();
+                        let label = if current.is_empty() {
+                            "Elegir…".to_owned()
+                        } else if system.contains(&current) || loading {
+                            current.clone()
+                        } else {
+                            format!("{current} (no disponible)")
+                        };
+                        let combo = egui::ComboBox::from_id_salt(("extra-printer", index))
+                            .width(250.0)
+                            .selected_text(label)
+                            .show_ui(ui, |ui| {
+                                for name in &system {
+                                    ui.selectable_value(
+                                        &mut printer.system_printer_name,
+                                        name.clone(),
+                                        name,
+                                    );
+                                }
+                            });
+                        if saved.is_none_or(|saved| {
+                            saved.system_printer_name != printer.system_printer_name
+                        }) {
+                            widgets::mark_modified(ui, combo.response.rect);
+                        }
+                    },
+                );
+            }
+            rows.row(
+                ui,
+                "Otra impresora",
+                "Para etiquetas, cocina o un segundo ticket. La aplicación la elige por su nombre; los trabajos sin nombre van a la impresora de arriba.",
+                |ui| {
+                    if widgets::button(ui, &th, ButtonKind::Ghost, None, "Agregar impresora")
+                        .clicked()
+                    {
+                        add = true;
+                    }
+                },
+            );
+        });
+        if let Some(index) = remove {
+            self.draft.printers.remove(index);
+        }
+        if add {
+            self.draft.printers.push(Default::default());
+        }
 
         if let Some((vendor, product)) = use_hid {
             self.draft.printer.usb_vendor_id = Some(vendor);

@@ -3,6 +3,7 @@
 A small local agent that lets web apps use hardware the browser cannot reach on its own:
 
 - **Thermal printers** — ESC/POS over USB HID or the OS print spooler
+- **Label and extra printers** — several named printers per machine; ZPL, TSPL or any raw language
 - **RS-232 scales** — continuous weight stream, with parsers for the common vendors
 
 It runs in the system tray, listens on `127.0.0.1:8765` only, and comes with a panel to
@@ -38,7 +39,7 @@ Tray icon → **Abrir panel**.
 | Section | What it does |
 |---------|--------------|
 | Resumen | Live weight, device status, recent activity |
-| Impresora | Send order (USB first or spooler first), system printer, USB IDs, test print |
+| Impresora | Send order (USB first or spooler first), system printer, USB IDs, extra printers (labels, kitchen), test print |
 | Balanza | Port, protocol, serial parameters, stability, live reading with the raw frame |
 | Registros | Live log with level filter, search, follow and copy |
 | Agente | HTTP port, tray icon, config and log folders, reload, restart |
@@ -71,7 +72,7 @@ const { kg, stable } = await (await fetch(`${AGENT}/scale/weight`)).json();
 |--------|----------|-------------|
 | GET | `/health` | Agent and service status |
 | GET | `/printers` | USB HID and system printers |
-| POST | `/print` | ESC/POS bytes (`application/octet-stream`) |
+| POST | `/print` | Raw bytes (`application/octet-stream`); `?printer=name` picks an extra printer |
 | GET | `/scale/weight` | `{ kg, stable, raw, … }` |
 | GET | `/scale/status` | Connection, protocol, last error |
 | GET | `/scale/ports` | Serial ports |

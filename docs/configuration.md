@@ -54,6 +54,24 @@ itself; list that one too if you need it. The `*` is only accepted as the first 
 Without `usb_vendor_id`, the agent picks the first USB HID device from a vendor it knows:
 Epson, Star Micronics, Bixolon, Citizen, Custom/Sewoo, Rongta and Xprinter.
 
+### Extra printers (`[[printers]]` tables)
+
+For a second or third printer (labels, kitchen). A job reaches one with
+`POST /print?printer=<name>`; jobs that name none use the printer above. Up to 16.
+
+| Key | Meaning |
+|-----|---------|
+| `name` | What the app asks for: letters, digits, `-` and `_`, up to 32. Stored in lowercase |
+| `system_printer_name` | The printer's name in the OS spooler. Required; there is no fallback |
+
+```toml
+[[printers]]
+name = "etiquetas"
+system_printer_name = "ZDesigner ZD220"
+```
+
+These tables go at the end of the file, after `[scale]`.
+
 ### Scale (`[scale]` table)
 
 | Key | Default | Meaning |

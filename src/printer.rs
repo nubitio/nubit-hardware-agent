@@ -31,6 +31,9 @@ pub enum PrinterError {
 
     #[error(transparent)]
     System(#[from] SystemPrinterError),
+
+    #[error("No printer named \"{0}\" in the agent. Add it in the panel: Impresora → Impresoras adicionales.")]
+    UnknownPrinter(String),
 }
 
 pub struct PrinterManager {
@@ -72,6 +75,28 @@ impl PrinterManager {
         }
 
         printers
+    }
+
+    /// Prints on the extra printer with that name, or on the main one when `name` is `None`.
+    pub fn print_on(&self, name: Option<&str>, data: &[u8]) -> Result<(), PrinterError> {
+        let Some(name) = name else {
+            return self.print(data);
+        };
+        let config = self.config_store.get();
+        let target = config
+            .named_printer(name)
+            .ok_or_else(|| PrinterError::UnknownPrinter(name.trim().to_string()))?
+            .clone();
+
+        let _job = self.printing.lock().unwrap_or_else(|e| e.into_inner());
+        SystemPrinterManager::new(config).print_to(&target.system_printer_name, data)?;
+        tracing::info!(
+            "Printed {} bytes on \"{}\" ({})",
+            data.len(),
+            target.name,
+            target.system_printer_name
+        );
+        Ok(())
     }
 
     pub fn print(&self, data: &[u8]) -> Result<(), PrinterError> {

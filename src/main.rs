@@ -17,7 +17,7 @@ mod update;
 
 use axum::{
     body::Bytes,
-    extract::State,
+    extract::{Query, State},
     http::{header, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Json, Response},
     routing::get,
@@ -358,11 +358,21 @@ async fn list_printers(State(state): State<AppState>) -> Json<Value> {
     let printers = tokio::task::spawn_blocking(move || printer.list())
         .await
         .unwrap_or_default();
-    Json(json!({ "printers": printers }))
+    Json(json!({
+        "printers": printers,
+        "named": state.config_store.get().printers,
+    }))
+}
+
+#[derive(serde::Deserialize)]
+struct PrintTarget {
+    /// An extra printer's name. Absent: the main printer.
+    printer: Option<String>,
 }
 
 async fn print_raw(
     State(state): State<AppState>,
+    Query(target): Query<PrintTarget>,
     body: Bytes,
 ) -> Result<StatusCode, (StatusCode, Json<Value>)> {
     state.updater.activity.touch();
@@ -373,17 +383,23 @@ async fn print_raw(
         ));
     }
 
+    let name = target.printer.filter(|name| !name.trim().is_empty());
     let printer = Arc::clone(&state.printer);
-    let result = tokio::task::spawn_blocking(move || printer.print(&body))
+    let result = tokio::task::spawn_blocking(move || printer.print_on(name.as_deref(), &body))
         .await
-        .map_err(|e| e.to_string())
-        .and_then(|printed| printed.map_err(|e| e.to_string()));
-    result.map_err(|message| {
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+        .and_then(|printed| {
+            printed.map_err(|e| {
+                let status = match e {
+                    printer::PrinterError::UnknownPrinter(_) => StatusCode::NOT_FOUND,
+                    _ => StatusCode::INTERNAL_SERVER_ERROR,
+                };
+                (status, e.to_string())
+            })
+        });
+    result.map_err(|(status, message)| {
         tracing::error!("Print error: {message}");
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": message })),
-        )
+        (status, Json(json!({ "error": message })))
     })?;
 
     Ok(StatusCode::NO_CONTENT)

@@ -34,6 +34,32 @@ pub struct AgentConfig {
 
     #[serde(default)]
     pub scale: ScaleConfig,
+
+    /// More printers, each reached by its name: `POST /print?printer=<name>`.
+    /// The settings above stay the printer used when a job names none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub printers: Vec<NamedPrinter>,
+}
+
+/// An extra printer (a label printer, a kitchen printer) on the system print queue.
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Default)]
+pub struct NamedPrinter {
+    /// What a job asks for: letters, digits, `-` and `_`. Stored in lowercase.
+    pub name: String,
+
+    /// The printer's name in the OS print queue. A named printer never falls back to
+    /// another one: a label must not come out of the receipt printer.
+    pub system_printer_name: String,
+}
+
+impl AgentConfig {
+    /// The extra printer a job asked for, whatever the case of the name.
+    pub fn named_printer(&self, name: &str) -> Option<&NamedPrinter> {
+        let name = name.trim();
+        self.printers
+            .iter()
+            .find(|printer| printer.name.eq_ignore_ascii_case(name))
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
@@ -188,6 +214,7 @@ impl Default for AgentConfig {
             allowed_origins: Vec::new(),
             printer: PrinterConfig::default(),
             scale: ScaleConfig::default(),
+            printers: Vec::new(),
         }
     }
 }
@@ -283,6 +310,41 @@ impl AgentConfig {
         }
         if !(2..=65536).contains(&self.printer.chunk_size) {
             return Err("El tamaño de bloque debe estar entre 2 y 65536 bytes.".into());
+        }
+
+        if self.printers.len() > 16 {
+            return Err("Se admiten hasta 16 impresoras adicionales.".into());
+        }
+        let mut names: Vec<String> = Vec::new();
+        for printer in &mut self.printers {
+            printer.name = printer.name.trim().to_ascii_lowercase();
+            printer.system_printer_name = printer.system_printer_name.trim().to_string();
+            let name = &printer.name;
+            if name.is_empty()
+                || name.len() > 32
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                return Err(format!(
+                    "Nombre de impresora adicional no válido: \"{name}\". Usa letras, números, guion o guion bajo (hasta 32), por ejemplo etiquetas."
+                ));
+            }
+            if names.contains(name) {
+                return Err(format!(
+                    "Hay dos impresoras adicionales llamadas \"{name}\"."
+                ));
+            }
+            let target = &printer.system_printer_name;
+            if target.is_empty() {
+                return Err(format!("Elige la impresora del sistema para \"{name}\"."));
+            }
+            if target.len() > 255 || target.chars().any(char::is_control) {
+                return Err(format!(
+                    "El nombre de la impresora del sistema de \"{name}\" no es válido."
+                ));
+            }
+            names.push(name.clone());
         }
 
         let scale = &mut self.scale;
@@ -401,6 +463,48 @@ mod tests {
         let config: AgentConfig = toml::from_str("usb_endpoint = 1\nchunk_size = 64").unwrap();
         assert_eq!(config.printer.chunk_size, 64);
         assert!(!toml::to_string(&config).unwrap().contains("usb_endpoint"));
+    }
+
+    #[test]
+    fn named_printers_are_checked_and_survive_a_toml_round_trip() {
+        let config: AgentConfig = toml::from_str(
+            "port = 9000\n[[printers]]\nname = \" Etiquetas \"\nsystem_printer_name = \"ZDesigner ZD220\"\n",
+        )
+        .unwrap();
+        let config = config.normalized().unwrap();
+        assert_eq!(config.printers[0].name, "etiquetas");
+        assert_eq!(
+            config
+                .named_printer("ETIQUETAS")
+                .unwrap()
+                .system_printer_name,
+            "ZDesigner ZD220"
+        );
+        assert!(config.named_printer("cocina").is_none());
+
+        let text = toml::to_string_pretty(&config).unwrap();
+        assert_eq!(toml::from_str::<AgentConfig>(&text).unwrap(), config);
+        // No extra printers: the file keeps the shape older agents wrote.
+        assert!(!toml::to_string(&AgentConfig::default())
+            .unwrap()
+            .contains("printers"));
+
+        let printer = |name: &str, target: &str| NamedPrinter {
+            name: name.into(),
+            system_printer_name: target.into(),
+        };
+        for bad in [
+            vec![printer("", "Zebra")],
+            vec![printer("mis etiquetas", "Zebra")],
+            vec![printer("etiquetas", " ")],
+            vec![printer("etiquetas", "Zebra"), printer("Etiquetas", "Otra")],
+        ] {
+            let config = AgentConfig {
+                printers: bad.clone(),
+                ..Default::default()
+            };
+            assert!(config.normalized().is_err(), "{bad:?}");
+        }
     }
 
     #[test]
