@@ -75,7 +75,9 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           perl -pi -e 's/^version = ".*"/version = "'"$version"'"/ if $. <= 5' Cargo.toml
-          perl -0pi -e 's/(name = "nubit-hardware-agent"\nversion = )"[^"]*"/$1"'"$version"'"/' Cargo.lock
+          # Windows checks out with CRLF line endings.
+          perl -0pi -e 's/(name = "nubit-hardware-agent"\r?\nversion = )"[^"]*"/$1"'"$version"'"/' Cargo.lock
+          grep -A1 'name = "nubit-hardware-agent"' Cargo.lock | grep -q "version = \"$version\"" || { echo "::error::Cargo.lock not updated"; exit 1; }
           grep -m1 '^version' Cargo.toml
 
       - name: Run tests
