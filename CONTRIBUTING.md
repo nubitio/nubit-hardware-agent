@@ -54,8 +54,11 @@ To try changes without touching your installed agent, put a `config.toml` with a
 
 ## Releases
 
-Pushing a tag `vX.Y.Z` builds the binaries for Linux, macOS and Windows and publishes a
-GitHub release. The install scripts download the assets of the latest release, so asset
+Releases are semantic and nobody tags or bumps `Cargo.toml` by hand. When CI passes on `main`, the
+Conventional Commits since the last tag decide the version (`feat` → minor, `fix`/`perf`/`revert` → patch, `!` →
+major, minor while 0.x; docs, chore, ci, test, refactor alone release nothing). CI creates the tag `vX.Y.Z` and runs
+the release workflow on it, which sets that version in `Cargo.toml`, builds the binaries for Linux, macOS and Windows
+and publishes a GitHub release. Forcing a version: Actions → CI → Run workflow on `main` with `version`. The install scripts download the assets of the latest release, so asset
 names in `.github/workflows/release.yml` and in `install.sh` / `install.ps1` must match.
 
 ### Update signing key
