@@ -32,7 +32,9 @@ pub enum PrinterError {
     #[error(transparent)]
     System(#[from] SystemPrinterError),
 
-    #[error("No printer named \"{0}\" in the agent. Add it in the panel: Impresora → Impresoras adicionales.")]
+    #[error(
+        "No printer named \"{0}\" in the agent. Add it in the panel: Impresora → Impresoras adicionales."
+    )]
     UnknownPrinter(String),
 }
 
@@ -190,16 +192,16 @@ impl PrinterManager {
         }
 
         for info in api.device_list() {
-            if self.is_target_device(info.vendor_id(), info.product_id()) {
-                if let Ok(device) = info.open_device(api) {
-                    tracing::info!(
-                        "Opened printer: {} (VID:{:04X} PID:{:04X})",
-                        info.product_string().unwrap_or("Unknown"),
-                        info.vendor_id(),
-                        info.product_id(),
-                    );
-                    return Ok(device);
-                }
+            if self.is_target_device(info.vendor_id(), info.product_id())
+                && let Ok(device) = info.open_device(api)
+            {
+                tracing::info!(
+                    "Opened printer: {} (VID:{:04X} PID:{:04X})",
+                    info.product_string().unwrap_or("Unknown"),
+                    info.vendor_id(),
+                    info.product_id(),
+                );
+                return Ok(device);
             }
         }
 

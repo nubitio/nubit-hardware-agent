@@ -261,7 +261,7 @@ pub struct Textures {
 }
 
 macro_rules! texture {
-    ($ctx:expr, $path:literal) => {
+    ($ctx:expr_2021, $path:literal) => {
         load_png($ctx, $path, include_bytes!(concat!("../../assets/", $path)))
     };
 }

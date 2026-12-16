@@ -8,8 +8,8 @@ use std::{
 use tokio::sync::oneshot;
 use tracing::{error, info, warn};
 use tray_icon::{
-    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
     TrayIconBuilder,
+    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 use winit::{
     application::ApplicationHandler,
@@ -17,6 +17,7 @@ use winit::{
 };
 
 use crate::{
+    AppState,
     config::AgentConfig,
     config_store::ConfigStore,
     icon::{build_tray_icon, is_template},
@@ -24,7 +25,6 @@ use crate::{
     paths::{self, APP_DISPLAY_NAME},
     run_server,
     scale::ScaleManager,
-    AppState,
 };
 
 #[derive(Debug, Clone)]

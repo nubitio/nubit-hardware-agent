@@ -1,8 +1,8 @@
 use std::{
     io::Read,
     sync::{
-        mpsc::{self, Receiver, Sender},
         Arc, RwLock,
+        mpsc::{self, Receiver, Sender},
     },
     thread,
     time::{Duration, Instant},
@@ -15,7 +15,7 @@ use thiserror::Error;
 use crate::config::ScaleConfig;
 use crate::config_store::ConfigStore;
 
-use super::protocols::{frame_flag, FrameFlag, ScaleProtocol, WeightUnit};
+use super::protocols::{FrameFlag, ScaleProtocol, WeightUnit, frame_flag};
 
 #[derive(Debug, Error)]
 pub enum ScaleError {
@@ -621,7 +621,7 @@ impl RawWindowsSerialPort {
         use std::{ffi::OsStr, os::windows::ffi::OsStrExt, ptr::null_mut};
 
         use windows_sys::Win32::{
-            Devices::Communication::{SetCommTimeouts, COMMTIMEOUTS},
+            Devices::Communication::{COMMTIMEOUTS, SetCommTimeouts},
             Foundation::INVALID_HANDLE_VALUE,
         };
 
@@ -732,8 +732,8 @@ mod tests {
             }
             handle_frame(&reading, ScaleProtocol::Generic, "test", &mut tracker, line);
         }
-        let reading = reading.read().unwrap().clone();
-        reading
+
+        reading.read().unwrap().clone()
     }
 
     #[test]
