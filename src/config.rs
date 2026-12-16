@@ -298,10 +298,10 @@ impl AgentConfig {
         self.allowed_origins = origins;
 
         clean(&mut self.printer.system_printer_name);
-        if let Some(name) = &self.printer.system_printer_name {
-            if name.len() > 255 || name.chars().any(char::is_control) {
-                return Err("El nombre de la impresora no es válido.".into());
-            }
+        if let Some(name) = &self.printer.system_printer_name
+            && (name.len() > 255 || name.chars().any(char::is_control))
+        {
+            return Err("El nombre de la impresora no es válido.".into());
         }
         hex_id("Vendor ID", &mut self.printer.usb_vendor_id)?;
         hex_id("Product ID", &mut self.printer.usb_product_id)?;
@@ -485,9 +485,11 @@ mod tests {
         let text = toml::to_string_pretty(&config).unwrap();
         assert_eq!(toml::from_str::<AgentConfig>(&text).unwrap(), config);
         // No extra printers: the file keeps the shape older agents wrote.
-        assert!(!toml::to_string(&AgentConfig::default())
-            .unwrap()
-            .contains("printers"));
+        assert!(
+            !toml::to_string(&AgentConfig::default())
+                .unwrap()
+                .contains("printers")
+        );
 
         let printer = |name: &str, target: &str| NamedPrinter {
             name: name.into(),

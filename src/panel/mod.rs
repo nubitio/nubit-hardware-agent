@@ -15,7 +15,7 @@ use std::{
 };
 
 use egui::ViewportId;
-use egui_wgpu::{wgpu, WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
+use egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew, wgpu};
 use winit::{
     event::WindowEvent,
     event_loop::ActiveEventLoop,
@@ -24,7 +24,7 @@ use winit::{
 
 pub(crate) use app::{PanelAction, Section};
 
-use crate::{paths::APP_DISPLAY_NAME, AppState};
+use crate::{AppState, paths::APP_DISPLAY_NAME};
 
 pub(crate) struct Panel {
     window: Arc<Window>,
@@ -149,7 +149,7 @@ impl Panel {
                 return Outcome {
                     close: true,
                     ..Default::default()
-                }
+                };
             }
             WindowEvent::Resized(size) => {
                 if let (Some(width), Some(height)) =

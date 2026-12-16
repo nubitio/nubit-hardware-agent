@@ -205,10 +205,10 @@ fn parse_excell(line: &str) -> Option<ParsedWeight> {
     }
 
     // W=0.525, WT:0.525, WEIGHT 0.525
-    if let Some(rest) = line.split_once(['=', ':']).map(|(_, rhs)| rhs.trim()) {
-        if let Some(parsed) = parse_generic(rest) {
-            return Some(parsed);
-        }
+    if let Some(rest) = line.split_once(['=', ':']).map(|(_, rhs)| rhs.trim())
+        && let Some(parsed) = parse_generic(rest)
+    {
+        return Some(parsed);
     }
 
     parse_generic(line)
@@ -277,14 +277,14 @@ struct NumberToken {
 fn scan_numbers(input: &str) -> Vec<NumberToken> {
     fn finish(token: &mut String, rest: &str, out: &mut Vec<NumberToken>) {
         let text = token.trim_end_matches('.');
-        if text.bytes().any(|b| b.is_ascii_digit()) {
-            if let Ok(value) = text.parse::<f64>() {
-                out.push(NumberToken {
-                    value,
-                    has_fraction: text.contains('.'),
-                    unit: unit_at_start(rest),
-                });
-            }
+        if text.bytes().any(|b| b.is_ascii_digit())
+            && let Ok(value) = text.parse::<f64>()
+        {
+            out.push(NumberToken {
+                value,
+                has_fraction: text.contains('.'),
+                unit: unit_at_start(rest),
+            });
         }
         token.clear();
     }

@@ -9,9 +9,9 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{
+        Arc, Mutex, RwLock,
         atomic::{AtomicU64, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
-        Arc, Mutex, RwLock,
     },
     thread,
     time::{Duration, Instant},

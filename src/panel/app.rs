@@ -11,15 +11,15 @@ use egui::{
 };
 
 use super::{
-    theme::{self, ink, Textures, Theme, ACCENT, BRAND, R_LG, R_MD, WHITE},
+    theme::{self, ACCENT, BRAND, R_LG, R_MD, Textures, Theme, WHITE, ink},
     widgets::{self, ButtonKind},
 };
 use crate::{
+    AppState,
     config::AgentConfig,
     logs, paths,
-    scale::{ScaleStatus, SerialPortInfo, WeightReading, SUPPORTED_PROTOCOLS},
+    scale::{SUPPORTED_PROTOCOLS, ScaleStatus, SerialPortInfo, WeightReading},
     update::UpdateState,
-    AppState,
 };
 
 const MAX_LOG_LINES: usize = 3000;
@@ -1063,10 +1063,10 @@ impl PanelApp {
                         }
                     });
                 // Picking a protocol also proposes the speed that hardware normally uses.
-                if draft.protocol != before {
-                    if let Some(p) = SUPPORTED_PROTOCOLS.iter().find(|p| p.id == draft.protocol) {
-                        draft.baud_rate = p.default_baud_rate;
-                    }
+                if draft.protocol != before
+                    && let Some(p) = SUPPORTED_PROTOCOLS.iter().find(|p| p.id == draft.protocol)
+                {
+                    draft.baud_rate = p.default_baud_rate;
                 }
                 if draft.protocol != saved.protocol {
                     widgets::mark_modified(ui, combo.response.rect);
@@ -1486,20 +1486,20 @@ impl PanelApp {
     // ── Background work ──────────────────────────────────────────────────────
 
     fn poll_background(&mut self, ctx: &egui::Context) {
-        if let Some(rx) = &self.printers_rx {
-            if let Ok(printers) = rx.try_recv() {
-                self.printers = Some(printers);
-                self.printers_rx = None;
-            }
+        if let Some(rx) = &self.printers_rx
+            && let Ok(printers) = rx.try_recv()
+        {
+            self.printers = Some(printers);
+            self.printers_rx = None;
         }
 
-        if let Some(rx) = &self.print_rx {
-            if let Ok(result) = rx.try_recv() {
-                self.print_rx = None;
-                match result {
-                    Ok(()) => self.notify("Prueba enviada a la impresora."),
-                    Err(err) => self.notify_error(format!("No se pudo imprimir: {err}")),
-                }
+        if let Some(rx) = &self.print_rx
+            && let Ok(result) = rx.try_recv()
+        {
+            self.print_rx = None;
+            match result {
+                Ok(()) => self.notify("Prueba enviada a la impresora."),
+                Err(err) => self.notify_error(format!("No se pudo imprimir: {err}")),
             }
         }
 
@@ -1758,7 +1758,9 @@ fn update_summary(state: &UpdateState) -> (String, UpdateAction) {
             UpdateAction::Busy,
         ),
         UpdateState::Manual(v) => (
-            format!("La versión {v} está disponible, pero este equipo no puede instalarla solo. Vuelve a ejecutar el instalador."),
+            format!(
+                "La versión {v} está disponible, pero este equipo no puede instalarla solo. Vuelve a ejecutar el instalador."
+            ),
             UpdateAction::Check,
         ),
         UpdateState::Failed(message) => (message.clone(), UpdateAction::Check),

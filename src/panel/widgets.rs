@@ -6,7 +6,7 @@ use egui::{
     RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, Vec2,
 };
 
-use super::theme::{self, Theme, BRAND, BRAND_HOVER, R_MD, R_SM, WHITE};
+use super::theme::{self, BRAND, BRAND_HOVER, R_MD, R_SM, Theme, WHITE};
 
 pub fn icon(texture: &TextureHandle, size: f32, tint: Color32) -> egui::Image<'static> {
     egui::Image::new((texture.id(), Vec2::splat(size))).tint(tint)

@@ -16,14 +16,14 @@ mod tray;
 mod update;
 
 use axum::{
+    Router,
     body::Bytes,
     extract::{Query, State},
-    http::{header, HeaderValue, Method, StatusCode},
+    http::{HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Json, Response},
     routing::get,
-    Router,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     future::Future,
     sync::{Arc, OnceLock},
@@ -33,7 +33,7 @@ use tracing::info;
 
 use config_store::{AgentConfigUpdate, ConfigStore, ConfigStoreError};
 use printer::PrinterManager;
-use scale::{ScaleError, ScaleManager, SUPPORTED_PROTOCOLS};
+use scale::{SUPPORTED_PROTOCOLS, ScaleError, ScaleManager};
 
 #[derive(Clone)]
 struct AppState {
@@ -197,24 +197,23 @@ async fn cors_and_pna(
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
     let allowed = state.config_store.get().allowed_origins;
-    if let Some(origin) = &origin {
-        if !origin_allowed(&allowed, origin) {
-            tracing::warn!("Rejected request from origin {origin}: not in allowed_origins");
-            // The page may read this refusal (and nothing else), so the app can tell
-            // "this site is not allowed" from "the agent is not installed".
-            let mut response =
-                forbidden("Origin not allowed. Add it to allowed_origins in the agent.");
-            let h = response.headers_mut();
-            if let Ok(value) = HeaderValue::from_str(origin) {
-                h.insert("Access-Control-Allow-Origin", value);
-                h.insert(header::VARY, HeaderValue::from_static("Origin"));
-            }
-            h.insert(
-                "Access-Control-Allow-Private-Network",
-                HeaderValue::from_static("true"),
-            );
-            return response;
+    if let Some(origin) = &origin
+        && !origin_allowed(&allowed, origin)
+    {
+        tracing::warn!("Rejected request from origin {origin}: not in allowed_origins");
+        // The page may read this refusal (and nothing else), so the app can tell
+        // "this site is not allowed" from "the agent is not installed".
+        let mut response = forbidden("Origin not allowed. Add it to allowed_origins in the agent.");
+        let h = response.headers_mut();
+        if let Ok(value) = HeaderValue::from_str(origin) {
+            h.insert("Access-Control-Allow-Origin", value);
+            h.insert(header::VARY, HeaderValue::from_static("Origin"));
         }
+        h.insert(
+            "Access-Control-Allow-Private-Network",
+            HeaderValue::from_static("true"),
+        );
+        return response;
     }
 
     let mut response = if req.method() == Method::OPTIONS {
